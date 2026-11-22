@@ -197,7 +197,7 @@ const mutants = [
   ['address lockout backoff', 'Math.min(failureWindow, 1000 * 2 ** pair.n)', '0'],
   ["lockout is per address", "      'SELECT count(*) AS n, max(at) AS last FROM login_failures WHERE account=? AND ip=?", "      'SELECT count(*) AS n, max(at) AS last FROM login_failures WHERE account=? AND (ip=? OR 1=1)"],
   ['account failure ceiling', 'return account.n >= accountFailureCeiling;', 'return false;'],
-  ['bucket pruning', 'if (this.buckets.size > 10_000) this.prune();', ''],
+  ['bucket pruning', 'if (this.buckets.size > 10_000) this.prune(at);', ''],
   ['bucket hard cap', 'while (this.buckets.size > 50_000)', 'while (false)'],
   ["secure first password", "    const password = `Start-${randomBytes(18).toString('base64url')", "    const password = `Start-${Math.random().toString(36).slice(2)"],
   ["database file mode", "      chmodSync(file, 0o600);", "      chmodSync(file, 0o644);"],

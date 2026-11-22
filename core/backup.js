@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, constants, copyFileSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, fchmodSync, lstatSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { Store } from './store.js';
 import { userVersion } from './migrations.js';
@@ -11,6 +11,12 @@ const FORMAT = 'sss-backup-v1';
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const manifestPath = file => `${file}.manifest.json`;
 const remove = file => { for (const path of [file, `${file}-wal`, `${file}-shm`]) rmSync(path, { force: true }); };
+
+function requireNoSidecars(file, label) {
+  for (const suffix of ['-wal', '-shm']) {
+    if (lstatSync(`${file}${suffix}`, { throwIfNoEntry: false })) throw new Error(`${label} has a stray ${suffix} file; move it aside first`);
+  }
+}
 
 // Encrypted backups: AES-256-GCM with a 32-byte key kept in a key file the operator stores apart
 // from the backup. The key is never written into the backup or its manifest.
@@ -77,15 +83,22 @@ function verifyCopy(file) {
 // the staging files are removed. Without it, the snapshot is the target, as before.
 export function writeBackup(store, target, { keyFile = null } = {}) {
   if (existsSync(target) || existsSync(manifestPath(target))) throw new Error('backup target exists');
+  requireNoSidecars(target, 'backup target');
   const key = keyFile ? backupKey(keyFile, { create: true }) : null;
   const staging = keyFile ? `${target}.plain` : target;
+  let ownsStaging = false;
   const latch = {
     database: store.db.prepare('SELECT killed FROM worker_control WHERE id=1').get().killed === 1,
     file: Boolean(store.killFile && existsSync(store.killFile)),
   };
   closeSync(openSync(target, 'wx', 0o600));
   try {
-    if (keyFile) closeSync(openSync(staging, 'wx', 0o600));
+    if (keyFile) {
+      requireNoSidecars(staging, 'backup staging path');
+      const fd = openSync(staging, 'wx', 0o600);
+      ownsStaging = true;
+      closeSync(fd);
+    }
     snapshot(store, staging);
     const counts = verifyCopy(staging);
     const bytes = readFileSync(staging);
@@ -102,16 +115,14 @@ export function writeBackup(store, target, { keyFile = null } = {}) {
     remove(target);
     throw error;
   } finally {
-    if (keyFile) remove(staging);
+    if (ownsStaging) remove(staging);
   }
 }
 
 export function restoreBackup(source, file, { keyFile = null } = {}) {
   if (!existsSync(source)) throw new Error('backup missing');
   if (existsSync(file)) throw new Error('restore target already exists');
-  for (const stray of ['-wal', '-shm']) {
-    if (existsSync(`${file}${stray}`)) throw new Error(`restore target has a stray ${stray} file; move it aside first`);
-  }
+  requireNoSidecars(file, 'restore target');
   if (!existsSync(manifestPath(source))) throw new Error('backup manifest missing; refusing to restore an unverified backup');
   let manifest;
   try { manifest = JSON.parse(readFileSync(manifestPath(source), 'utf8')); } catch { throw new Error('backup manifest is unreadable'); }
@@ -121,11 +132,13 @@ export function restoreBackup(source, file, { keyFile = null } = {}) {
   if (manifest.format !== FORMAT || manifest.sha256 !== sha(bytes) || manifest.bytes !== bytes.length) {
     throw new Error('backup manifest mismatch; refusing to restore');
   }
-  if (manifest.encrypted) writeFileSync(file, bytes, { flag: 'wx', mode: 0o600 });
-  else copyFileSync(source, file, constants.COPYFILE_EXCL);
-  chmodSync(file, 0o600);
+  // Restore the very bytes we verified. Opening the source path again could
+  // copy a replacement file after the checksum check.
+  const fd = openSync(file, 'wx', 0o600);
   let store = null;
   try {
+    try { writeFileSync(fd, bytes); fchmodSync(fd, 0o600); }
+    finally { closeSync(fd); }
     store = new Store(file);
     const integrity = integrityOf(store);
     const rows = store.verifyAll();
@@ -133,7 +146,9 @@ export function restoreBackup(source, file, { keyFile = null } = {}) {
     const events = Number(store.db.prepare('SELECT count(*) AS n FROM events').get().n);
     if (events !== manifest.events) throw new Error('restored event count does not match the manifest');
     // A restored copy starts stopped. An operator clears the stop only after checking the restore.
-    setKill(store, true);
+    const stop = setKill(store, true);
+    const stopped = store.db.prepare('SELECT killed FROM worker_control WHERE id=1').get()?.killed;
+    if (!stop.database.ok || stopped !== 1) throw new Error('restored copy could not be put into a stopped state');
   } catch (error) {
     if (store) store.close();
     remove(file);
@@ -146,10 +161,7 @@ export function restoreBackup(source, file, { keyFile = null } = {}) {
 // A drill always restores to an operator-provided empty scratch path. It never
 // opens, replaces, or changes the live database.
 export function verifyBackup(source, scratch, { keyFile = null } = {}) {
-  try {
-    const manifest = restoreBackup(source, scratch, { keyFile });
-    return { ok: true, manifest };
-  } finally {
-    remove(scratch);
-  }
+  const manifest = restoreBackup(source, scratch, { keyFile });
+  remove(scratch);
+  return { ok: true, manifest };
 }

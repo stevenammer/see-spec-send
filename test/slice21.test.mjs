@@ -12,7 +12,7 @@ import { Ledger } from '../gateway/ledger.js';
 import { main as cli } from '../cli.js';
 
 // Bump together with a new entry in core/migrations.js.
-const CURRENT = 23;
+const CURRENT = 24;
 const temp = () => join(mkdtempSync(join(tmpdir(), 'sss-slice21-')), 'db.sqlite');
 const fixtureSql = name => readFileSync(new URL(`./fixtures/golden/${name}.sql`, import.meta.url), 'utf8');
 
@@ -65,6 +65,40 @@ test('a new database is stamped with the schema version this code knows', () => 
   store.close();
   assert.equal(userVersion(file), CURRENT);
   assert.deepEqual(backups(file), [], 'a new database has nothing to back up');
+});
+
+test('upgrading schema 23 indexes sign-in failure queries without losing lockout history', () => {
+  const file = temp();
+  const initial = new Store(file);
+  const at = 1_000_000_000_000;
+  const valid = at - 4_000, expired = at - 16 * 60_000;
+  const rows = [
+    { account: 'fictional', ip: '192.0.2.1', at: valid },
+    { account: 'fictional', ip: '192.0.2.1', at: expired },
+    { account: 'fictional', ip: '192.0.2.2', at: valid },
+  ];
+  try {
+    initial.db.exec('DROP INDEX login_failures_at; DROP INDEX login_failures_account_ip_at; PRAGMA user_version=23');
+    const insert = initial.db.prepare('INSERT INTO login_failures(account,ip,at) VALUES(?,?,?)');
+    for (const row of rows) insert.run(row.account, row.ip, row.at);
+  } finally { initial.close(); }
+
+  const upgraded = new Store(file);
+  try {
+    const saved = () => upgraded.db.prepare('SELECT account, ip, at FROM login_failures ORDER BY rowid').all().map(row => ({ ...row }));
+    assert.deepEqual(saved(), rows);
+    const plan = (sql, values) => upgraded.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...values).map(row => row.detail).join('\n');
+    assert.match(plan('DELETE FROM login_failures WHERE at<?', [at]), /SEARCH .*login_failures_at/);
+    assert.match(plan('SELECT rowid FROM login_failures ORDER BY at ASC LIMIT ?', [1]), /USING COVERING INDEX login_failures_at/);
+    assert.match(plan('SELECT count(*) AS n, max(at) AS last FROM login_failures WHERE account=? AND ip=?', ['fictional', '192.0.2.1']), /SEARCH .*login_failures_account_ip_at/);
+    const auth = new Auth(upgraded, { clock: () => at });
+    assert.equal(auth.loginBlocked('fictional', '192.0.2.1'), false);
+    assert.deepEqual(saved(), [rows[0], rows[2]]);
+  } finally { upgraded.close(); }
+  assert.equal(userVersion(file), CURRENT);
+  const copies = backups(file);
+  assert.equal(copies.length, 1);
+  assert.equal(userVersion(copies[0]), 23);
 });
 
 for (const [name, label] of [

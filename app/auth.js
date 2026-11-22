@@ -35,6 +35,7 @@ export class Auth {
     this.clock = options.clock || now;
     this.oidc = options.oidc || null;
     this.buckets = new Map();
+    this.lastBucketTime = -Infinity;
   }
 
 
@@ -88,22 +89,29 @@ export class Auth {
   }
 
   take(key) {
-    const state = this.buckets.get(key) || { tokens: 5, at: this.clock() };
-    const elapsed = this.clock() - state.at;
+    // A backwards clock adjustment must not reorder buckets or mint tokens.
+    const at = Math.max(this.lastBucketTime, this.clock());
+    this.lastBucketTime = at;
+    const state = this.buckets.get(key) || { tokens: 5, at };
+    const elapsed = at - state.at;
     state.tokens = Math.min(5, state.tokens + elapsed / minute);
-    state.at = this.clock();
+    state.at = at;
     // Re-insert so the map stays in least-recently-used order for pruning.
     this.buckets.delete(key);
     this.buckets.set(key, state);
-    if (this.buckets.size > 10_000) this.prune();
+    if (this.buckets.size > 10_000) this.prune(at);
     if (state.tokens < 1) return false;
     state.tokens -= 1;
     return true;
   }
 
-  prune() {
-    const cutoff = this.clock() - 5 * minute;
-    for (const [key, state] of this.buckets) if (state.at < cutoff) this.buckets.delete(key);
+  prune(at) {
+    const cutoff = at - 5 * minute;
+    for (const [key, state] of this.buckets) {
+      // Map order is oldest first. Once a bucket is current, every later one is too.
+      if (state.at >= cutoff) break;
+      this.buckets.delete(key);
+    }
     // Hard cap: attacker-chosen identities can never grow this map without bound.
     while (this.buckets.size > 50_000) this.buckets.delete(this.buckets.keys().next().value);
   }

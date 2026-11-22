@@ -109,15 +109,48 @@ test('spread-out guessing hits a ceiling that expires on its own', async () => {
   assert.ok((await auth.login('owner', password, '203.0.113.50')).value);
 });
 
-test('the rate limiter forgets idle identities and has a hard size cap', () => {
+test('the rate limiter forgets idle identities and has a hard size cap', t => {
   let time = 1_000_000_000_000;
-  const auth = new Auth(new Store(), { clock: () => time });
+  const store = new Store(); t.after(() => store.close());
+  const auth = new Auth(store, { clock: () => time });
   for (let index = 0; index < 12_000; index += 1) auth.take(`probe:${index}`);
   time += 10 * 60_000;
   auth.take('trigger');
   assert.ok(auth.buckets.size < 2_000, `idle buckets must be pruned, found ${auth.buckets.size}`);
+  let visited = 0;
+  const entries = auth.buckets.entries.bind(auth.buckets);
+  auth.buckets[Symbol.iterator] = function* () {
+    for (const entry of entries()) {
+      visited++;
+      assert.ok(visited <= 60_000, 'pruning must stop after finding the oldest current bucket');
+      yield entry;
+    }
+  };
   for (let index = 0; index < 60_000; index += 1) auth.take(`flood:${index}`);
-  assert.ok(auth.buckets.size <= 50_000, `size must stay capped, found ${auth.buckets.size}`);
+  assert.equal(auth.buckets.size, 50_000);
+  assert.equal(auth.buckets.has('trigger'), false);
+  assert.equal(auth.buckets.has('flood:59999'), true);
+});
+
+test('bucket clock rollback keeps live limits and expires idle entries in touch order', t => {
+  let time = 1_000_000_000_000;
+  const store = new Store(); t.after(() => store.close());
+  const auth = new Auth(store, { clock: () => time });
+  const minute = 60_000;
+  for (let attempt = 0; attempt < 5; attempt++) assert.equal(auth.take('limited'), true);
+  assert.equal(auth.take('limited'), false);
+  time -= minute;
+  assert.equal(auth.take('limited'), false);
+  assert.equal(auth.take('during-rollback'), true);
+  time += minute;
+  assert.equal(auth.take('limited'), false, 'catching up to the previous time does not refill a token');
+  for (let index = 0; index < 10_000; index++) auth.take(`idle:${index}`);
+  time += minute;
+  assert.equal(auth.take('limited'), true, 'one elapsed minute refills one token');
+  assert.equal(auth.take('limited'), false);
+  time += 4 * minute + 1;
+  auth.take('cleanup');
+  assert.deepEqual([...auth.buckets.keys()], ['limited', 'cleanup']);
 });
 
 test('stored Vision Quest text is escaped on every page that shows it', () => {

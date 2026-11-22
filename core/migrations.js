@@ -32,6 +32,10 @@ export const MIGRATIONS = Object.freeze([
   // operational schema from an older binary before it serves normal traffic.
   { name: 'operations readiness and recovery controls', up: () => {} },
   { name: 'admin retention settings and legal holds', up: store => store.migrateAdminRetention() },
+  { name: 'sign-in failure expiry and address indexes', up: store => store.db.exec(`
+    CREATE INDEX IF NOT EXISTS login_failures_at ON login_failures(at);
+    CREATE INDEX IF NOT EXISTS login_failures_account_ip_at ON login_failures(account, ip, at);
+  `) },
 ]);
 export const SCHEMA_VERSION = MIGRATIONS.length;
 

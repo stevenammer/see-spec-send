@@ -19,7 +19,9 @@ Plain steps for the person running this. Everything here uses commands that exis
 2. Replace the code. Run `node cli.js migrate --check` and read what it says is pending.
 3. Start the new code. Migrations run once at startup and keep a copy beside the database.
 4. Run `node cli.js doctor` and `/readyz`.
-5. Roll back by stopping, restoring the backup (`node cli.js restore --from <backup>` into a new path), and starting the old code against the restored copy. A database stamped with a newer schema refuses to open with older code, by design; do not edit the version number.
+5. Roll back by stopping the new code. Run the **old release's** `node cli.js restore --from <before-upgrade backup>` with `SSS_DB` set to a new path. The new release's restore command would upgrade the copy again. Verify the restored database with the old release, check that the stop latch is set, then clear it deliberately before resuming work. Start the old release against the restored path. Keep the upgraded database and its version stamp intact.
+
+The local release rehearsal used published commit `da426d8` and candidate `eb6efca`. Upgrading a fictional hosted-demo database from schema 23 to 24 preserved all 14 event hashes, four item heads, the fixture gateway policy and sign-in failure history. The pre-migration copy remained readable with the old release. Both the upgraded service and the rolled-back service passed readiness and fixture sign-in on loopback. The candidate's restore also confirmed the database stop latch. The Oracle deployment was untouched.
 
 ## 3. Backup and restore drill
 

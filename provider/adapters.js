@@ -4,21 +4,27 @@ import { validateCompletion } from './index.js';
 import { bedrockConverse } from './bedrock.js';
 import { vertexHost, vertexUrl } from './vertex.js';
 import { geminiNative } from './gemini-native.js';
+import { azureHost, azureUrl } from './azure.js';
+import { cohereChat } from './cohere.js';
 import { chatToAnthropicRequest, anthropicToChatResult, anthropicEventsToChunks } from '../gateway/anthropic.js';
 
 const auth = config => config.apiKey ? { authorization: `Bearer ${config.apiKey}` } : {};
 // A provider whose token is short-lived supplies getAuthorization() instead of a fixed key.
-const authFor = async config => config.getAuthorization ? { authorization: `Bearer ${await config.getAuthorization()}` } : auth(config);
+// A provider with its own header scheme (Azure's api-key) supplies headersFor() instead.
+const authFor = async config => config.headersFor ? config.headersFor()
+  : config.getAuthorization ? { authorization: `Bearer ${await config.getAuthorization()}` } : auth(config);
+// Newer OpenAI models take max_completion_tokens and refuse max_tokens; most compatible servers take max_tokens.
+const outputLimit = (config, value) => ({ [config.maxTokensField === 'max_completion_tokens' ? 'max_completion_tokens' : 'max_tokens']: value });
 const text = value => typeof value === 'string' ? value : value?.map?.(part => part.text || '').join('') || '';
 const usage = (value, input = 'prompt_tokens', output = 'completion_tokens') => ({ inputTokens: value?.[input], outputTokens: value?.[output] });
 export function openAICompatible(config) { return { async complete(request) {
   const data = await jsonRequest(config.url, { ...config, headers: await authFor(config), body: { model: request.model, messages: [
-    ...(request.system ? [{ role: 'system', content: request.system }] : []), ...request.messages], max_tokens: request.maxOutputTokens }, signal: request.signal });
+    ...(request.system ? [{ role: 'system', content: request.system }] : []), ...request.messages], ...outputLimit(config, request.maxOutputTokens) }, signal: request.signal });
   return validateCompletion({ text: text(data.choices?.[0]?.message?.content), usage: usage(data.usage) });
 }, async chat(request) {
   const body = { model: request.model, messages: request.messages, tools: request.tools,
     tool_choice: request.tool_choice, functions: request.functions, function_call: request.function_call,
-    max_tokens: request.max_tokens, stream: request.stream,
+    ...outputLimit(config, request.max_tokens), stream: request.stream,
     // Ask the provider to report usage on the final stream chunk, so the hold can settle.
     ...(request.stream ? { stream_options: { include_usage: true } } : {}) };
   if (!request.stream) return jsonRequest(config.url, { ...config, headers: await authFor(config), body, signal: request.signal });
@@ -26,7 +32,7 @@ export function openAICompatible(config) { return { async complete(request) {
   const encoded = JSON.stringify(body);
   if (Buffer.byteLength(encoded) > (config.requestBytes || 128 * 1024)) throw Error('provider request byte limit');
   const signal = AbortSignal.any([request.signal || new AbortController().signal, AbortSignal.timeout(config.timeoutMs || 10_000)]);
-  const response = await pinnedFetch(pin.url, { address: pin.address, family: pin.family, method: 'POST', signal,
+  const response = await (config.connector || pinnedFetch)(pin.url, { address: pin.address, family: pin.family, method: 'POST', signal,
     headers: { accept: 'text/event-stream', 'content-type': 'application/json', ...(await authFor(config)) }, body: encoded });
   if (!response.ok || !response.body) throw Error(`provider HTTP ${response.status}`);
   return (async function* () {
@@ -75,9 +81,13 @@ export function anthropicMessages(config) {
     })());
   } };
 }
+// Thinking tokens are billed as output, so they are metered as output. Absent or malformed counts stay invalid.
+const geminiUsage = meta => ({ inputTokens: meta?.promptTokenCount,
+  outputTokens: meta?.thoughtsTokenCount === undefined || !Number.isSafeInteger(meta?.candidatesTokenCount) ? meta?.candidatesTokenCount
+    : Number.isSafeInteger(meta.thoughtsTokenCount) && meta.thoughtsTokenCount >= 0 ? meta.candidatesTokenCount + meta.thoughtsTokenCount : undefined });
 export function geminiGenerateContent(config) { return { async complete(request) {
   const data = await jsonRequest(config.url, { ...config, headers: config.apiKey ? { 'x-goog-api-key': config.apiKey } : {}, body: { system_instruction: request.system ? { parts: [{ text: request.system }] } : undefined, contents: request.messages.map(message => ({ role: message.role === 'assistant' ? 'model' : 'user', parts: [{ text: message.content }] })), generationConfig: { maxOutputTokens: request.maxOutputTokens } }, signal: request.signal });
-  return validateCompletion({ text: text(data.candidates?.[0]?.content?.parts), usage: usage(data.usageMetadata, 'promptTokenCount', 'candidatesTokenCount') });
+  return validateCompletion({ text: text(data.candidates?.[0]?.content?.parts), usage: geminiUsage(data.usageMetadata) });
 } }; }
 export function webhook(config) { return { async complete(request) {
   const data = await jsonRequest(config.url, { ...config, headers: auth(config), body: request, signal: request.signal });
@@ -126,4 +136,15 @@ export function vertex(config) {
   if (config.apiKey && !config.tokens) return geminiNative(config);
   return openAICompatible({ ...config, url: config.url || vertexUrl(config), hosts: config.hosts || [vertexHost(config)], getAuthorization: config.tokens });
 }
-export const adapters = Object.freeze({ vertex, openai: openAICompatible, anthropic: anthropicMessages, gemini: geminiGenerateContent, webhook, command: localCommand, bedrock });
+// Azure OpenAI is OpenAI's chat format on a deployment URL. The URL and its one host are always derived from the
+// resource and deployment, never taken from the config. It signs in with the resource's api-key, or with an Entra
+// token from `tokens()` when an Entra app is configured.
+export function azureOpenAI(config) {
+  const url = azureUrl(config); const hosts = [azureHost(config)];
+  if (typeof config.tokens !== 'function' && (typeof config.apiKey !== 'string' || !config.apiKey)) throw Error('Azure OpenAI credential unavailable');
+  const headersFor = typeof config.tokens === 'function' ? async () => ({ authorization: `Bearer ${await config.tokens()}` }) : async () => ({ 'api-key': config.apiKey });
+  const { getAuthorization: _ignored, ...rest } = config;
+  return openAICompatible({ ...rest, url, hosts, allowPrivate: false, headersFor });
+}
+export const cohere = cohereChat;
+export const adapters = Object.freeze({ vertex, openai: openAICompatible, anthropic: anthropicMessages, gemini: geminiGenerateContent, webhook, command: localCommand, bedrock, azure: azureOpenAI, cohere: cohereChat });

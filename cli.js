@@ -20,6 +20,7 @@ import { readFileSync, writeFileSync, mkdirSync, statSync, unlinkSync, chmodSync
 import { dirname, join, resolve as resolvePath } from 'node:path';
 import { readProviders, saveProviders, validateProvider, providerFor, meteredProviderFor } from './provider/config.js';
 import { redact } from './provider/safe-http.js';
+import { buildFromPreset, describePresets } from './provider/presets.js';
 import { SYSTEM_PROMPT } from './worker/builder/index.js';
 import { Auth } from './app/auth.js';
 import { OidcLogin } from './app/oidc.js';
@@ -111,7 +112,7 @@ const ADMIN = {
   },
 };
 // Operator-chosen names and IDs only. A secret is never one of these flags, so it can never be recorded.
-const AUDITED_FLAGS = ['--id', '--name', '--person', '--item', '--org', '--role', '--digest', '--from', '--to', '--actor', '--reason', '--body-hash'];
+const AUDITED_FLAGS = ['--id', '--name', '--preset', '--person', '--item', '--org', '--role', '--digest', '--from', '--to', '--actor', '--reason', '--body-hash'];
 const auditDetail = args => JSON.stringify(Object.fromEntries(AUDITED_FLAGS.filter(flag => args.includes(flag))
   .map(flag => [flag, args[args.indexOf(flag) + 1]])));
 
@@ -216,6 +217,27 @@ export function stopOnSignal(server, store, { proc = process, exit = code => pro
   proc.on('SIGTERM', stop);
   proc.on('SIGINT', stop);
   return stop;
+}
+
+// `provider add --preset NAME`: everything but the model, the credential reference and the prices comes from the preset.
+// Prices are never defaulted. A secret is never a flag: only the name of its variable or the path of its file.
+const PRICE = /^\d{1,15}$/;
+function presetCandidate(preset, value, args) {
+  const input = value('--input-price'); const output = value('--output-price');
+  if ((input === undefined) !== (output === undefined)) fail('give both --input-price and --output-price');
+  if (input !== undefined && (!PRICE.test(input) || !PRICE.test(output))) fail('prices are whole micro-dollars per million tokens');
+  for (const flag of ['--api-key', '--key', '--secret', '--client-secret']) if (args.includes(flag)) fail('refused: a key on the command line would show in the process list and shell history. Name its variable with --key-env or its file with --key-file.');
+  const tenantId = value('--entra-tenant'); const clientId = value('--entra-client');
+  const clientSecretEnv = value('--client-secret-env'); const clientSecretFile = value('--client-secret-file');
+  const entra = tenantId || clientId || clientSecretEnv || clientSecretFile ? { tenantId, clientId,
+    ...(clientSecretEnv !== undefined ? { clientSecretEnv } : {}), ...(clientSecretFile !== undefined ? { clientSecretFile } : {}) } : undefined;
+  const model = value('--model') || fail('missing --model');
+  return buildFromPreset(preset, { name: value('--name'), model, enabled: !args.includes('--disabled'),
+    price: input === undefined ? undefined : { inputMicrosPerMillion: Number(input), outputMicrosPerMillion: Number(output) },
+    apiKeyEnv: value('--key-env'), apiKeyFile: value('--key-file'), entra,
+    resource: value('--resource'), deployment: value('--deployment'), apiVersion: value('--api-version'), endpointDomain: value('--endpoint-domain'),
+    region: value('--region'), project: value('--project'), location: value('--location'), serviceAccountFile: value('--service-account-file'),
+    host: value('--host'), port: value('--port'), maxTokensField: value('--max-tokens-field') });
 }
 
 async function run(argv, env, write) {
@@ -364,6 +386,11 @@ async function run(argv, env, write) {
   // Opening a missing file would create an empty database with no stop latch and report success.
   // Known exception, owner decision pending: `integration source add` still creates the file because
   // test/slice13.test.mjs ("integration CLI never prints secrets") depends on that behavior.
+  // The preset catalog is fixed text in the code; listing it reads no file and needs no database.
+  if (command === 'provider' && args[0] === 'list' && args.includes('--presets')) {
+    for (const preset of describePresets()) write(JSON.stringify(preset));
+    return;
+  }
   const addsSourceToNewDatabase = command === 'integration' && args[0] === 'source' && args[1] === 'add';
   if (command !== 'init' && !addsSourceToNewDatabase && !existsSync(file)) fail(`database missing at ${file}; nothing was created`);
   const store = new Store(file);
@@ -479,8 +506,9 @@ async function run(argv, env, write) {
       for (const provider of data.providers) write(JSON.stringify({ ...provider, apiKey: undefined }));
       write(JSON.stringify({ defaults: data.defaults }));
     } else if (subcommand === 'add') {
-      const source = value('--file') || fail('missing --file');
-      const candidate = JSON.parse(readFileSync(source, 'utf8'));
+      const preset = value('--preset');
+      if (preset && args.includes('--file')) fail('give --preset or --file, not both');
+      const candidate = preset ? presetCandidate(preset, value, args) : JSON.parse(readFileSync(value('--file') || fail('missing --file or --preset'), 'utf8'));
       validateProvider(candidate);
       if (Object.hasOwn(candidate, 'apiKey')) fail('credentials belong in an environment variable or file, never config');
       const data = readProviders(env);

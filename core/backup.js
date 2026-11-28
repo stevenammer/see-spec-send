@@ -94,10 +94,11 @@ export function writeBackup(store, target, { keyFile = null } = {}) {
   closeSync(openSync(target, 'wx', 0o600));
   try {
     if (keyFile) {
-      requireNoSidecars(staging, 'backup staging path');
-      const fd = openSync(staging, 'wx', 0o600);
+      // Create the staging file exclusively first, then look for stray sidecars, so nothing is
+      // checked by name and then opened later. A stray sidecar isn't ours: remove only the file we made.
+      closeSync(openSync(staging, 'wx', 0o600));
+      try { requireNoSidecars(staging, 'backup staging path'); } catch (error) { rmSync(staging, { force: true }); throw error; }
       ownsStaging = true;
-      closeSync(fd);
     }
     snapshot(store, staging);
     const counts = verifyCopy(staging);
@@ -121,20 +122,31 @@ export function writeBackup(store, target, { keyFile = null } = {}) {
 
 export function restoreBackup(source, file, { keyFile = null } = {}) {
   if (!existsSync(source)) throw new Error('backup missing');
-  if (existsSync(file)) throw new Error('restore target already exists');
-  requireNoSidecars(file, 'restore target');
-  if (!existsSync(manifestPath(source))) throw new Error('backup manifest missing; refusing to restore an unverified backup');
-  let manifest;
-  try { manifest = JSON.parse(readFileSync(manifestPath(source), 'utf8')); } catch { throw new Error('backup manifest is unreadable'); }
-  const raw = readFileSync(source);
-  if (manifest.encrypted && !keyFile) throw new Error('encrypted backup needs --key-file; refusing to restore');
-  const bytes = manifest.encrypted ? openBackup(raw, keyFile) : raw;
-  if (manifest.format !== FORMAT || manifest.sha256 !== sha(bytes) || manifest.bytes !== bytes.length) {
-    throw new Error('backup manifest mismatch; refusing to restore');
+  // Claim the target exclusively before anything else, so there's no gap between checking the
+  // name and creating it. Until the restore succeeds, a failure removes only this file.
+  let fd;
+  try { fd = openSync(file, 'wx', 0o600); } catch (error) {
+    if (error.code === 'EEXIST') throw new Error('restore target already exists');
+    throw error;
+  }
+  let manifest, bytes;
+  try {
+    requireNoSidecars(file, 'restore target');
+    if (!existsSync(manifestPath(source))) throw new Error('backup manifest missing; refusing to restore an unverified backup');
+    try { manifest = JSON.parse(readFileSync(manifestPath(source), 'utf8')); } catch { throw new Error('backup manifest is unreadable'); }
+    const raw = readFileSync(source);
+    if (manifest.encrypted && !keyFile) throw new Error('encrypted backup needs --key-file; refusing to restore');
+    bytes = manifest.encrypted ? openBackup(raw, keyFile) : raw;
+    if (manifest.format !== FORMAT || manifest.sha256 !== sha(bytes) || manifest.bytes !== bytes.length) {
+      throw new Error('backup manifest mismatch; refusing to restore');
+    }
+  } catch (error) {
+    closeSync(fd);
+    rmSync(file, { force: true });
+    throw error;
   }
   // Restore the very bytes we verified. Opening the source path again could
   // copy a replacement file after the checksum check.
-  const fd = openSync(file, 'wx', 0o600);
   let store = null;
   try {
     try { writeFileSync(fd, bytes); fchmodSync(fd, 0o600); }

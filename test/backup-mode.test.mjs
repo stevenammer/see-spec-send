@@ -47,6 +47,7 @@ test('verification refuses occupied scratch paths without removing existing file
   symlinkSync('missing-fictional-sidecar', `${scratch}-shm`);
   assert.throws(() => verifyBackup(source, scratch), /stray -shm/);
   assert.equal(readlinkSync(`${scratch}-shm`), 'missing-fictional-sidecar');
+  assert.equal(existsSync(scratch), false, 'a refused restore leaves no target file behind');
 
   const empty = join(dir, 'temporary.sqlite');
   assert.equal(verifyBackup(source, empty).ok, true);
@@ -98,4 +99,15 @@ test('restore refuses a copy whose database stop latch cannot be written', t => 
   assert.throws(() => restoreBackup(source, target), /could not be put into a stopped state/);
   assert.equal(existsSync(target), false);
   assert.equal(existsSync(source), true);
+});
+
+test('an encrypted backup refuses a stray staging sidecar, keeps it, and leaves nothing behind', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'sss-backup-staging-'));
+  const store = new Store(join(dir, 'db.sqlite')); t.after(() => store.close());
+  const target = join(dir, 'sealed.sqlite'), keyFile = join(dir, 'backup.key');
+  writeFileSync(`${target}.plain-wal`, 'Fictional stray sidecar');
+  assert.throws(() => writeBackup(store, target, { keyFile }), /backup staging path has a stray -wal/);
+  assert.equal(readFileSync(`${target}.plain-wal`, 'utf8'), 'Fictional stray sidecar');
+  assert.equal(existsSync(`${target}.plain`), false);
+  assert.equal(existsSync(target), false);
 });

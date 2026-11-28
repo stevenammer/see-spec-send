@@ -8,6 +8,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { appendFileSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { Integrations } from './integrations.js';
+import { ScimServer } from './scim.js';
 import { handoffMarkdown, handoffPackage } from '../handoff/export.js';
 import { closeoutPage, feedPage, frozenPostPage, htmlHeaders, itemPage, newItemPage, passwordPage, questPage, redeemPage, signInPage, wordsPage } from './pages.js';
 import { invalid, kindOf, refused, tooLarge as tooLargeError } from '../core/errors.js';
@@ -57,7 +58,8 @@ const ROUTE_WORDS = new Set(['api', 'items', 'new', 'events', 'send', 'fork', 'r
   'transfer-request', 'closeout', 'history', 'record', 'related', 'intelligence', 'package', 'review', 'run', 'receipts', 'knowledge', 'correction', 'annexes', 'response',
   'digest', 'mentoring', 'optin', 'requests', 'evidence', 'decision', 'checkin', 'people', 'quest', 'model', 'draft', 'preflight', 'login', 'logout', 'me', 'password',
   'stepup', 'invite', 'redeem', 'oidc', 'start', 'callback', 'integrations', 'inbound', 'assets', 'app.css', 'app.js', 'intelligence.js', 'mentoring.js', 'reflection.js',
-  'handoff', 'healthz', 'readyz', 'metrics-lite', 'search', 'signin', 'contributions']);
+  'handoff', 'healthz', 'readyz', 'metrics-lite', 'search', 'signin', 'contributions',
+  'scim', 'v2', 'Users', 'Groups', 'ServiceProviderConfig', 'ResourceTypes', 'Schemas']);
 // Channel connector routes (channels/*.js), one line per channel so parallel channels merge cleanly.
 for (const word of ['channels', 'teams', 'messages']) ROUTE_WORDS.add(word);
 const routeOf = raw => {
@@ -269,6 +271,8 @@ export function createHandler({ auth, store, integrations, questModel = null, an
   if (bundleServer && (!bundleServer.hostSuffix || typeof bundleServer.bundleUrl !== 'function')) throw new Error('invalid bundle server configuration');
   integrations ||= new Integrations(store, { origin });
   const mentoring = new Mentoring(store, { clock });
+  // SCIM provisioning answers only to a per-organization bearer token, never to a session cookie (app/scim.js).
+  const scim = auth?.provisioning ? new ScimServer({ provisioning: auth.provisioning, origin, clock }) : null;
   // Fixed one-minute windows per signed-in member. Memory holds one entry per member.
   const writes = new Map();
   // Operations counters deliberately use route templates and outcome classes,
@@ -350,6 +354,13 @@ export function createHandler({ auth, store, integrations, questModel = null, an
         const raw = await bytes(req, 64 * 1024).catch(() => { throw invalid('slack body over limit'); });
         const answer = await slack.handle(slackRoute[1], req.headers, raw);
         return json(res, answer.status, answer.body);
+      }
+      // Before the cookie, content-type and CSRF rules below: SCIM clients send PUT, PATCH and DELETE with
+      // application/scim+json and a bearer token, and are authenticated by app/scim.js alone.
+      const scimRoute = url.pathname.match(/^\/scim\/v2(?:\/.*)?$/);
+      if (scimRoute) {
+        if (!scim) return json(res, 404, { error: 'not found' });
+        return scim.handle(req, res, { url, ip: clientAddress(req, trustedProxy), context });
       }
       if (req.method === 'GET' && url.pathname === '/assets/app.js')
         return staticFile(res, 'app.js', 'application/javascript; charset=utf-8');

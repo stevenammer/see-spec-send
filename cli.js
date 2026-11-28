@@ -104,6 +104,7 @@ const ADMIN = {
     return args[0] === 'outbox' && ['retry', 'drop', 'deliver'].includes(args[1]) ? `outbox ${args[1]}` : null;
   },
   channel: args => args[0] === 'map' && args[1] === 'add' ? 'channel map add' : null,
+  scim: args => (['org add', 'token create', 'token revoke', 'map add', 'map remove'].includes(`${args[0]} ${args[1]}`) ? `scim ${args[0]} ${args[1]}` : null),
   gateway: args => {
     if (args[0] === 'fixture-enable') return 'gateway fixture-enable';
     if (args[0] === 'policy' && args[1] === 'set') return 'gateway policy set';
@@ -112,7 +113,7 @@ const ADMIN = {
   },
 };
 // Operator-chosen names and IDs only. A secret is never one of these flags, so it can never be recorded.
-const AUDITED_FLAGS = ['--id', '--name', '--preset', '--person', '--item', '--org', '--role', '--digest', '--from', '--to', '--actor', '--reason', '--body-hash'];
+const AUDITED_FLAGS = ['--id', '--name', '--preset', '--person', '--item', '--org', '--role', '--digest', '--from', '--to', '--group', '--issuer', '--link', '--actor', '--reason', '--body-hash'];
 const auditDetail = args => JSON.stringify(Object.fromEntries(AUDITED_FLAGS.filter(flag => args.includes(flag))
   .map(flag => [flag, args[args.indexOf(flag) + 1]])));
 
@@ -684,6 +685,38 @@ async function run(argv, env, write) {
     else if (action === 'remove') { store.groupRemove(name, value('--person') || fail('missing --person')); write(`person removed from ${name}`); }
     else if (action === 'list') { for (const group of store.groups()) write(JSON.stringify(group)); }
     else fail('expected group create, add, remove, or list');
+  } else if (command === 'scim') {
+    // SCIM provisioning setup (docs/SCIM.md). Every change here is an admin_audit row; the token is printed once.
+    const provisioning = auth.provisioning; const [noun, verb] = args;
+    const every = flag => args.flatMap((entry, index) => (entry === flag && args[index + 1] !== undefined ? [args[index + 1]] : []));
+    if (noun === 'org' && verb === 'add') {
+      const rate = value('--rate-limit');
+      const org = provisioning.addOrg({ org: value('--org') || fail('missing --org'), issuer: value('--issuer') || fail('missing --issuer'),
+        link: value('--link') || fail('missing --link (subject, email or entra-oid)'), tenant: value('--tenant') ?? null,
+        emailDomains: every('--email-domain'), groupsClaim: value('--groups-claim') ?? null, rateLimit: rate === undefined ? 600 : Number(rate) });
+      write(`scim organization ${org.org} added: issuer ${org.issuer}, link by ${org.link}`);
+    } else if (noun === 'org' && verb === 'list') {
+      for (const org of provisioning.orgs()) write(JSON.stringify(org));
+    } else if (noun === 'token' && verb === 'create') {
+      const token = provisioning.createToken(value('--org') || fail('missing --org'));
+      write(token);
+      write('Shown once. Paste it into the identity provider now; only its digest is stored.');
+    } else if (noun === 'token' && verb === 'list') {
+      for (const row of provisioning.listTokens()) write(JSON.stringify(row));
+    } else if (noun === 'token' && verb === 'revoke') {
+      const row = provisioning.revokeToken(value('--id') || fail('missing --id'));
+      write(`scim token ${row.id} revoked`);
+    } else if (noun === 'map' && ['add', 'remove'].includes(verb)) {
+      const org = value('--org') || fail('missing --org'); const group = value('--group') || fail('missing --group'); const role = value('--role') || fail('missing --role');
+      const result = verb === 'add'
+        ? provisioning.addMapping(org, group, role, { confirmLeader: args.includes('--confirm-leader') })
+        : provisioning.removeMapping(org, group, role);
+      write(verb === 'add'
+        ? `mapping added: members of "${group}" in ${org} get the ${role} role, which opens the admin page. ${result.changed} people changed now.`
+        : `mapping removed: "${group}" in ${org} no longer grants ${role}. ${result.changed} people changed now.`);
+    } else if (noun === 'map' && verb === 'list') {
+      for (const row of provisioning.mappings(value('--org') ?? null)) write(JSON.stringify(row));
+    } else fail('expected scim org add|list, scim token create|list|revoke, or scim map add|remove|list');
   } else if (command === 'session' && args[0] === 'revoke') {
     auth.revokePerson(value('--person') || fail('missing --person'));
   } else if (command === 'token' && args[0] === 'create') {

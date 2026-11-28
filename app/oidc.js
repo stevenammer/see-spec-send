@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 const base64url = value => Buffer.from(value).toString('base64url');
 const random = () => randomBytes(32).toString('base64url');
 const sha256 = value => createHash('sha256').update(value).digest('base64url');
-const subjectId = (issuer, subject) => `oidc-${createHash('sha256')
+export const subjectId = (issuer, subject) => `oidc-${createHash('sha256')
   .update(`${issuer}\0${subject}`).digest('hex').slice(0, 32)}`;
 const maxPending = 1024;
 const validUrl = (value, name, allowInsecureLoopback = false) => {
@@ -89,7 +89,9 @@ export class OidcLogin {
       const now = Math.floor(this.clock() / 1000), asked = Math.floor(pending.started / 1000);
       if (!Number.isInteger(claims.auth_time) || claims.auth_time < asked - this.clockSkewSeconds || claims.auth_time > now + this.clockSkewSeconds) throw new Error('OIDC response refused');
     }
-    return { id: subjectId(this.issuer, claims.sub), issuer: this.issuer, subject: claims.sub, purpose: pending.purpose, sessionDigest: pending.sessionDigest, next: pending.next };
+    // The verified claims travel with the identity so provisioning can apply an organization's link and group rules.
+    // Nothing here trusts them beyond what validate() and the provider's verifier already checked.
+    return { id: subjectId(this.issuer, claims.sub), issuer: this.issuer, subject: claims.sub, purpose: pending.purpose, sessionDigest: pending.sessionDigest, next: pending.next, claims: Object.freeze({ ...claims }) };
   }
 
   validate(claims, nonce) {
@@ -129,9 +131,9 @@ export class FakeOidcProvider {
   }
 
   issue({ code = random(), codeChallenge, nonce, subject = 'person', audience = this.clientId,
-    issuer = this.issuer, exp, iat, azp, authTime } = {}) {
+    issuer = this.issuer, exp, iat, azp, authTime, extra = {} } = {}) {
     const now = Math.floor(this.clock() / 1000);
-    this.codes.set(code, { codeChallenge, token: base64url(JSON.stringify({ iss: issuer, aud: audience,
+    this.codes.set(code, { codeChallenge, token: base64url(JSON.stringify({ ...extra, iss: issuer, aud: audience,
       azp, nonce, sub: subject, iat: iat ?? now, exp: exp ?? now + 300, ...(authTime !== undefined ? { auth_time: authTime } : {}) })) });
     return code;
   }

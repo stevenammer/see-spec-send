@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, unlinkSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { BASELINE_SCHEMA, LEGACY_COLUMNS } from './schema.js';
+import { SCIM_SCHEMA } from './scim-schema.js';
 
 // Ordered and append-only. A released step is never edited; a change gets a new step.
 // PRAGMA user_version stores how many steps this database has had applied.
@@ -36,6 +37,7 @@ export const MIGRATIONS = Object.freeze([
     CREATE INDEX IF NOT EXISTS login_failures_at ON login_failures(at);
     CREATE INDEX IF NOT EXISTS login_failures_account_ip_at ON login_failures(account, ip, at);
   `) },
+  { name: 'SCIM provisioning, identity-provider group roles, and sign-in subject links', up: store => store.db.exec(SCIM_SCHEMA) },
 ]);
 export const SCHEMA_VERSION = MIGRATIONS.length;
 

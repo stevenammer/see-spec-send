@@ -12,7 +12,7 @@ h3{font-size:.95rem;color:var(--muted);margin:14px 0 4px}
 p{margin:0}
 .top{position:sticky;top:0;z-index:5;display:flex;gap:16px;align-items:center;flex-wrap:wrap;padding:10px 20px;background:rgba(19,19,18,.96);border-bottom:1px solid var(--line)}
 .brand{display:flex;gap:10px;align-items:center;color:var(--text);font-weight:700;text-decoration:none}
-.brand-mark{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:var(--accent);color:#0c0c0b;font-weight:800}
+.brand-mark{width:30px;height:30px;flex:none}.brand-mark rect{fill:var(--accent)}.brand-mark path{fill:none;stroke:#0c0c0b;stroke-width:2.2;stroke-linecap:round}
 .demo-tag{flex:1;color:var(--muted);font-size:.85rem}
 .viewer{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:.9rem}
 select,input,textarea{font:inherit;color:var(--text);background:var(--elev);border:1px solid var(--line);border-radius:8px;padding:8px 10px}

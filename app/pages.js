@@ -5,6 +5,7 @@ import { lineDiff } from '../core/diff.js';
 import { EFFORT_LIMITS } from '../gateway/effort.js';
 import { parseSpecDraft, SPEC_DRAFT_PREFIX } from '../effort/spec.js';
 import { NOT_BUILT_LABEL } from '../core/machine.js';
+import { shell } from './layout.js';
 const escape = value =>
   String(value ?? '').replace(
     /[&<>"']/g,
@@ -49,8 +50,6 @@ const reflectionRecord = (item, events, person) => {
   record.changeKey = JSON.stringify({ changed, later: record.later });
   return record;
 };
-const shell = (title, content, { signedOut = false } = {}) =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)}</title><link rel="stylesheet" href="/assets/app.css"></head><body><a class="skip-link" href="#main-content">Skip to main content</a><header><a href="/">See / Spec / Send</a>${signedOut ? '' : ' <a href="/search">Search</a> <a href="/intelligence">Investigate</a> <a href="/mentoring">Mentoring</a> <button type="button" class="linklike" data-signout>Sign out</button>'}</header><main id="main-content" tabindex="-1">${content}</main><script src="/assets/app.js" defer></script></body></html>`;
 const progress = item => `${item.helpers} of ${item.quorum} people have said it helps`;
 // What a person can do or expect next, in plain words, for the feed and the top of an item.
 const FEED_STATUS = { SEEN: 'Open for discussion', CHECKED: 'Checked, open for discussion', SPECCED: 'Spec written, not yet sent for a decision', SUBMITTED: 'Waiting for a leader\'s decision', SENDING: 'Approved, being built', SHELVED: 'Shelved' };
@@ -62,33 +61,34 @@ export function renderEffortAllowance(allowance) {
   return allowance ? `<section><h2>Effort allowance remaining</h2><p>UTC day ${escape(allowance.day)}. ${allowance.enabled ? 'AI spending enabled.' : 'AI spending disabled or stopped.'}</p><p>You can request ${escape(allowance.mention_requests_person)} more mention replies; this item can accept ${escape(allowance.mention_requests_item)} more. Model calls for mentions and SPEC drafts: ${escape(allowance.on_demand_person)} remaining for you, ${escape(allowance.on_demand_item)} for this item. Automatic first replies: ${escape(allowance.automatic_person)} remaining for you, ${escape(allowance.automatic_item)} for this item.</p><p>Metered budget headroom, including charged holds: ${dollars(allowance.person_micros)} for your Effort calls today, ${dollars(allowance.day_micros)} shared today, ${dollars(allowance.global_micros)} shared overall. Queued work is not reserved yet. Request size, other queued calls, provider availability and money caps can still prevent a reply.</p></section>` : `<p>Effort daily limits: ${EFFORT_LIMITS.calls_per_person_day} mention replies per person, ${EFFORT_LIMITS.calls_per_item_day} per item. Startup replies have a separate limit of ${EFFORT_LIMITS.automatic_calls_per_person_day} per person, ${EFFORT_LIMITS.automatic_calls_per_item_day} per item. Remaining allowances are unavailable in this view. All replies still stop at the shared spend caps.</p>`;
 }
 
-export function wordsPage() {
+export function wordsPage(viewer = { signedOut: true }) {
   return shell('What the words mean', `<h1>What the words mean</h1><dl class="words">
-<dt>SEE</dt><dd>The problem, in plain words, plus what you already checked.</dd>
-<dt>SPEC</dt><dd>What a fix has to do, and how everyone will know it worked.</dd>
-<dt>SEND</dt><dd>The request to try a small fix. A leader decides first, then the AI builds a small version for people to try.</dd>
-<dt>Effort</dt><dd>The AI that replies first. It's always labeled as AI, and it never decides anything.</dd>
-<dt>Steward</dt><dd>Whoever is responsible for the SEE and SPEC right now. Usually the person who posted it.</dd>
-<dt>Leader</dt><dd>Someone allowed to approve a try and set its budget. A leader can't approve their own spec.</dd>
-<dt>Cap</dt><dd>The most the AI may spend building one try. It stops when it reaches it.</dd>
-<dt>Helps</dt><dd>The only way something counts as a win. Enough people who do the work, and who didn't write the spec or approve it, say the try helped.</dd>
-<dt>Fork</dt><dd>A new branch from an old SEE, SPEC or try when someone disagrees. A fork starts with no approval.</dd>
-<dt>Shelved</dt><dd>Closed on purpose, with a written reason that stays on the record.</dd></dl><p><a href="/">Back</a></p>`, { signedOut: true });
+<div><dt>SEE</dt><dd>The problem, in plain words, plus what you already checked.</dd></div>
+<div><dt>SPEC</dt><dd>What a fix has to do, and how everyone will know it worked.</dd></div>
+<div><dt>SEND</dt><dd>The request to try a small fix. A leader decides first, then the AI builds a small version for people to try.</dd></div>
+<div><dt>Effort</dt><dd>The AI that replies first. It's always labeled as AI, and it never decides anything.</dd></div>
+<div><dt>Steward</dt><dd>Whoever is responsible for the SEE and SPEC right now. Usually the person who posted it.</dd></div>
+<div><dt>Leader</dt><dd>Someone allowed to approve a try and set its budget. A leader can't approve their own spec.</dd></div>
+<div><dt>Cap</dt><dd>The most the AI may spend building one try. It stops when it reaches it.</dd></div>
+<div><dt>Helps</dt><dd>The only way something counts as a win. Enough people who do the work, and who didn't write the spec or approve it, say the try helped.</dd></div>
+<div><dt>Fork</dt><dd>A new branch from an old SEE, SPEC or try when someone disagrees. A fork starts with no approval.</dd></div>
+<div><dt>Shelved</dt><dd>Closed on purpose, with a written reason that stays on the record.</dd></div></dl><p><a href="/">Back</a></p>`, viewer);
 }
 
 export function signInPage({ oidc = false, password = true } = {}) {
   return shell(
     'Sign in',
-    `<h1>Sign in</h1><p class="intro">See / Spec / Send is a way for a team to fix the problems everyone already knows about. Someone posts the problem, writes what a fix has to do, and a leader decides. Nothing counts as done until the people who do the work say it helped. <a href="/words">What do these words mean?</a></p>${password ? '<form data-api="/api/login" data-next="/"><label>Your ID<input name="id" required autocomplete="username"></label><label>Password<input name="password" type="password" required autocomplete="current-password"></label><button>Sign in</button></form>' : ''}${oidc ? '<p><a class="button" href="/api/oidc/start">Sign in with your organization</a></p>' : ''}<p>New here? <a href="/redeem">Redeem an invite</a>.</p>`,
+    `<h1>Sign in</h1><p class="intro">See / Spec / Send is a way for a team to fix the problems everyone already knows about. Someone posts the problem, writes what a fix has to do, and a leader decides. Nothing counts as done until the people who do the work say it helped. <a href="/words">What do these words mean?</a></p>${password ? '<form data-api="/api/login" data-next="/"><label>Your ID<input name="id" required autocomplete="username"></label><label>Password<input name="password" type="password" required autocomplete="current-password"></label><button>Sign in</button></form>' : ''}${oidc ? `<p><a class="button${password ? ' secondary' : ''}" href="/api/oidc/start">Sign in with your organization</a></p>` : ''}<p>New here? <a href="/redeem">Redeem an invite</a>.</p>`,
     { signedOut: true },
   );
 }
 
 // A temporary password (first leader, or after a reset) can only be used to choose a real one.
-export function passwordPage() {
+export function passwordPage(viewer = {}) {
   return shell(
     'Choose a new password',
     `<h1>Choose a new password</h1><p>The password you were given was temporary. Type it once more below, then choose one only you know. You'll be signed in again with it.</p><form data-password="1"><label>The temporary password you were given<input name="current" type="password" required autocomplete="current-password"></label><label>New password (12 or more characters)<input name="password" type="password" required minlength="12" autocomplete="new-password"></label><button>Change password</button></form>`,
+    viewer,
   );
 }
 
@@ -120,19 +120,23 @@ export function feedPage(items, next = null, { person = null, leader = false } =
         item =>
           `<li><a href="/items/${encodeURIComponent(item.id)}"><strong>${stages[item.state]}</strong><span>${escape(item.problem)}</span><small>${feedStatus(item)}</small></a></li>`,
       )
-      .join('') || '<li>No problems posted yet.</li>';
+      .join('');
+  // An empty workspace says what to do first, instead of showing an empty list.
+  const list = cards ? `<ul class="feed">${cards}</ul>` : '<div class="empty"><p><strong>No problems posted yet.</strong></p><p>Post the first one with either button above. It only takes a few sentences.</p></div>';
   return shell(
     'The work',
     '<div class="top"><h1>The work</h1><div><a class="button" href="/quest">Start a Vision Quest (recommended)</a> ' +
-      `<a class="button" href="/items/new">Post a problem directly</a></div></div>${waitingOn(items, person, leader)}<p class="intro">A Vision Quest is a short set of guided questions that helps you describe a problem well, with no AI involved. Or post the problem directly if you already know what you want to say.</p><ul class="feed">${cards}</ul>` +
+      `<a class="button secondary" href="/items/new">Post a problem directly</a></div></div>${waitingOn(items, person, leader)}<p class="intro">A Vision Quest is a short set of guided questions that helps you describe a problem well, with no AI involved. Or post the problem directly if you already know what you want to say.</p>${list}` +
       (next ? `<p><a href="/?after=${encodeURIComponent(next)}">Next page</a></p>` : ''),
+    { leader, current: '/' },
   );
 }
 
-export function newItemPage() {
+export function newItemPage(viewer = {}) {
   return shell(
     'Post a SEE',
     `<h1>Post a SEE</h1><p>A SEE is the problem as you saw it, in your own words. Say what keeps going wrong and who it affects. If you already checked whether something you have (a setting, a tool you pay for, a free one) solves it, say that too. Plenty of problems end with "oh, it already does that."</p><form data-api="/api/items" data-next-item="true"><label>What happened?<textarea name="original" maxlength="4000" required placeholder="Example: We copy every refund into a spreadsheet by hand. It takes about 20 minutes a day per person. Our CRM has a reports tab, but we haven't looked at whether it covers this."></textarea></label><button>Post SEE</button></form><p><a href="/quest">Start a Vision Quest instead</a></p>`,
+    viewer,
   );
 }
 
@@ -297,7 +301,7 @@ export function itemPage(item, events, person, leader) {
     ? `<form data-event="commented"><h2>Join the thread</h2><label>Comment<textarea name="comment" required maxlength="4000"></textarea></label><label>Type<select name="kind"><option value="comment">Comment</option><option value="question">Question</option><option value="concern">Concern</option><option value="alternative">Alternative (a different approach)</option></select></label><input type="hidden" name="anchor_kind" value="see"><input type="hidden" name="anchor_hash" value="${escape(context.seeHash)}"><button>Post comment</button></form>`
     : `<form data-event="commented"><h2>Comment</h2><label>Comment<textarea name="comment" required maxlength="4000"></textarea></label>${anchor ? `<input type="hidden" name="anchor_kind" value="${anchor.kind}"><input type="hidden" name="anchor_hash" value="${escape(anchor.hash)}"><p>Attached to the current ${anchor.kind} version.</p>` : '<p>There is no spec version yet.</p>'}<button>Post comment</button></form>`;
   const tryThread = rules2 && item.state === 'TRYING' && context.artifact
-    ? `<h2>Try thread</h2><form data-event="commented" class="didnt-help"><label>It didn't help. What was missing or wrong?<small>This isn't a vote. It goes in the thread for the team and the leader, who can close the try as not helpful.</small><textarea name="comment" required maxlength="4000"></textarea></label><input type="hidden" name="kind" value="concern"><input type="hidden" name="anchor_kind" value="artifact"><input type="hidden" name="anchor_hash" value="${escape(context.artifact)}"><button>It didn't help</button></form><form data-event="commented"><label>Comment on this try<textarea name="comment" required maxlength="4000"></textarea></label><input type="hidden" name="kind" value="comment"><input type="hidden" name="anchor_kind" value="artifact"><input type="hidden" name="anchor_hash" value="${escape(context.artifact)}"><button>Post comment</button></form>${renderThread(events, { ...context, steward: context.steward === person ? context.steward : null }, 'artifact') || '<p>No try comments yet.</p>'}` : '';
+    ? `<h2>Try thread</h2><form data-event="commented" class="didnt-help"><label>It didn't help. What was missing or wrong?<small>This isn't a vote. It goes in the thread for the team and the leader, who can close the try as not helpful.</small><textarea name="comment" required maxlength="4000"></textarea></label><input type="hidden" name="kind" value="concern"><input type="hidden" name="anchor_kind" value="artifact"><input type="hidden" name="anchor_hash" value="${escape(context.artifact)}"><button>It didn't help</button></form><form data-event="commented"><label>Comment on this try<textarea name="comment" required maxlength="4000"></textarea></label><input type="hidden" name="kind" value="comment"><input type="hidden" name="anchor_kind" value="artifact"><input type="hidden" name="anchor_hash" value="${escape(context.artifact)}"><button>Post comment</button></form>${renderThread(events, { ...context, steward: context.steward === person ? context.steward : null }, 'artifact') || '<p class="empty">No try comments yet.</p>'}` : '';
   // Feedback on a superseded try stays readable as history (read-only: no reply, adopt or include controls).
   const oldTryFeedback = rules2 && context.superseded && item.state !== 'TRYING'
     ? events.filter(event => event.type === 'commented' && event.anchor_kind === 'artifact')
@@ -315,14 +319,16 @@ export function itemPage(item, events, person, leader) {
   }).join('') : '';
   const revise = rules2 && context.steward === person ? `<form data-event="revised"><h2>Revise SEE</h2><input type="hidden" name="base_hash" value="${escape(context.seeHash)}"><label>Current SEE<textarea name="text" required maxlength="4000">${escape(events.filter(event => event.type === 'revised').at(-1)?.text || firstEvent.original)}</textarea></label><button>Save revision</button></form>` : '';
   const specLink = rules2 && context.specHash ? `<p><a class="button" href="/items/${encodeURIComponent(item.id)}/spec">Open the spec</a></p>` : '';
-  const see = rules2 ? `<details><summary>Original post, versions and record</summary><section><h2>Original</h2><p>${escape(firstEvent.original)}</p><p>Hash ${escape(firstEvent.body_hash)}, posted ${escape(firstEvent.at)}</p><h2>Current SEE v${escape(context.seeVersion)}</h2><p>${escape(events.filter(event => event.type === 'revised').at(-1)?.text || firstEvent.original)}</p><h2>Version history</h2><ol><li>SEE v1: ${escape(firstEvent.original)}</li>${revisions}</ol></section></details>${specLink}` : '';
+  const see = rules2 ? `<details><summary>Original post, versions and record</summary><section><h2>Original</h2><p>${escape(firstEvent.original)}</p><p>Hash ${escape(firstEvent.body_hash)}, posted ${escape(firstEvent.at)}</p><h2>Current SEE v${escape(context.seeVersion)}</h2><p>${escape(events.filter(event => event.type === 'revised').at(-1)?.text || firstEvent.original)}</p><h2>Version history</h2><ol><li>SEE v1: ${escape(firstEvent.original)}</li>${revisions}</ol></section></details>` : '';
   const forkedFrom = context.parent ? `<p>Forked from <a href="/items/${encodeURIComponent(context.parent.item)}">the original item</a>${firstEvent?.from ? `, selected ${escape(firstEvent.from.kind)} event ${escape(firstEvent.from.hash)}` : ''}, at event ${escape(context.parent.seq)}${firstEvent?.reason ? `: ${escape(firstEvent.reason)}` : ''}.</p>` : '';
   const fork = rules2 ? forkForm(events, context) : '';
   const forkDraft = firstEvent?.seed_spec ? `<section><h2>Fork starting spec (unapproved draft)</h2><p>This is starting material from the selected parent point. It isn't a saved spec or approval to build.</p><h3>Must do</h3><ul>${firstEvent.seed_spec.must.map(value => `<li>${escape(value)}</li>`).join('')}</ul><h3>How we'll know</h3><ul>${firstEvent.seed_spec.how_we_know.map(value => `<li>${escape(value)}</li>`).join('')}</ul></section>` : '';
   const reassign = rules2 && leader && !['HELPS', 'SHELVED'].includes(item.state)
     ? `<form data-event="steward_changed"><h2>Reassign steward</h2><p>Only after the current steward records consent, has made no event anywhere for 14 days, or has left (their account is disabled).</p><label>New steward (person ID)<input name="steward" required maxlength="64"></label><label>Note, at least 12 characters<input name="reason" required minlength="12" maxlength="2000"></label><button>Reassign steward</button></form>` : '';
   const checkin = `<form data-event="checked_in"><h2>Check-in</h2><label>What changed?<input name="note" required maxlength="2000"></label>${rules2 && context.steward === person ? '<label><input type="checkbox" name="consent" value="true"> I consent to a leader assigning a new steward.</label>' : ''}<button>Post check-in</button></form>`;
-  const outcomeActions = context.rules === 3 && context.activePost ? `${context.steward === person ? '<form data-event="op_withdrew"><h2>Withdraw this request</h2><label>Reason<input name="reason" required maxlength="2000"></label><button>Withdraw and stop active work</button></form>' : ''}${item.state === 'TRYING' && leader && !context.authors?.includes(person) ? `<form data-event="experiment_not_helpful"><h2>Close experiment: did not help</h2><p>This is a leader-reported test outcome. It isn't an independent HELPS vote.</p><input type="hidden" name="approval" value="${escape(context.approval)}"><input type="hidden" name="spec_hash" value="${escape(context.specHash)}"><input type="hidden" name="artifact_hash" value="${escape(context.artifact)}"><label>Reason<input name="reason" required minlength="12" maxlength="2000"></label><label>Observed evidence<textarea name="evidence_summary" required maxlength="2000"></textarea></label><label>Evidence limits<textarea name="evidence_limits" required maxlength="2000"></textarea></label><button>Record experiment outcome</button></form>` : ''}` : '';
+  const outcomeActive = context.rules === 3 && context.activePost;
+  const withdraw = outcomeActive && context.steward === person ? '<form data-event="op_withdrew"><h2>Withdraw this request</h2><label>Reason<input name="reason" required maxlength="2000"></label><button>Withdraw and stop active work</button></form>' : '';
+  const closeExperiment = outcomeActive && item.state === 'TRYING' && leader && !context.authors?.includes(person) ? `<form data-event="experiment_not_helpful"><h2>Close experiment: did not help</h2><p>This is a leader-reported test outcome. It isn't an independent HELPS vote.</p><input type="hidden" name="approval" value="${escape(context.approval)}"><input type="hidden" name="spec_hash" value="${escape(context.specHash)}"><input type="hidden" name="artifact_hash" value="${escape(context.artifact)}"><label>Reason<input name="reason" required minlength="12" maxlength="2000"></label><label>Observed evidence<textarea name="evidence_summary" required maxlength="2000"></textarea></label><label>Evidence limits<textarea name="evidence_limits" required maxlength="2000"></textarea></label><button>Record experiment outcome</button></form>` : '';
   const effortStatus = renderEffortStatus(item.effort);
   const effortAllowance = renderEffortAllowance(item.effortAllowance);
   const instructions = events.filter(event => event.type === 'steered' && event.approval === context.approval)
@@ -343,7 +349,7 @@ export function itemPage(item, events, person, leader) {
   const stageHistory = context.rules === 3 ? `<section><h2>Stage history</h2><ul>${(item.stagePosts || []).map(post => `<li>${post.closed_seq === null ? escape(KIND_LABEL[post.kind] || post.kind) : `<a href="/items/${encodeURIComponent(item.id)}/history/${encodeURIComponent(post.post_id)}">${escape(KIND_LABEL[post.kind] || post.kind)}</a>`}: ${post.closed_seq === null ? 'in progress' : `locked at step ${escape(post.closed_seq)}; a closing report is being prepared`}</li>`).join('')}</ul></section>` : '<p>Legacy record: historical stage freezes were not recorded.</p>';
   const erasures = events.filter(event => event.type === 'erased').map(event => `<li>Content erased by ${escape(event.actor)} on ${escape(event.at)}. ${event.ground ? `Ground: ${escape(event.ground)}. ${escape(event.note)}` : 'No privacy ground was recorded.'} Erasure record: ${escape(event.body_hash)}.</li>`).join('');
   const commentBlock = context.rules !== 3 || context.activePost?.kind === 'see' ? comment : '';
-  const threadBlock = `<h2>${rules2 ? 'Thread' : 'Comments'}</h2>${rules2 ? (events.some(event => event.type === 'commented') ? (renderThread(events, { ...context, readOnly: context.rules === 3 && context.activePost?.kind !== 'see', steward: context.steward === person ? context.steward : null }) || '<p>No comments yet.</p>') : '<p>No comments yet. Add what you know, or ask a question.</p>') : `<ol>${anchoredComments || '<li>No comments yet.</li>'}</ol>`}`;
+  const threadBlock = `<h2>${rules2 ? 'Thread' : 'Comments'}</h2>${rules2 ? (events.some(event => event.type === 'commented') ? (renderThread(events, { ...context, readOnly: context.rules === 3 && context.activePost?.kind !== 'see', steward: context.steward === person ? context.steward : null }) || '<p class="empty">No comments yet.</p>') : '<p class="empty">No comments yet. Add what you know, or ask a question.</p>') : `<ol>${anchoredComments || '<li class="empty">No comments yet.</li>'}</ol>`}`;
   const specHref = `/items/${encodeURIComponent(item.id)}/spec`;
   const isSteward = context.steward === person;
   // One plain sentence about what to do next, for whoever is looking at this item.
@@ -379,13 +385,39 @@ export function itemPage(item, events, person, leader) {
     if (state === 'SHELVED') return '<p><strong>This was shelved.</strong> The reason is on the record below.</p>';
     return '';
   })();
-  const nextStepHtml = nextStep ? `<div class="next">${nextStep}</div>` : '';
+  // The next-step box is where a person lands after any change on this page (see app.js), so it has an id and takes focus.
+  const nextStepHtml = nextStep || specLink ? `<div class="next" id="next-step" tabindex="-1">${nextStep}${specLink}</div>` : '';
+  // The one main thing to do at this stage. While a problem is still being talked over, the conversation comes first.
+  const talkFirst = ['SEEN', 'CHECKED'].includes(item.state);
+  const step = /<form|<section/.test(action) ? `<div class="step">${action}</div>` : action;
+  const conversation = `<section class="thread" aria-label="Conversation">${commentBlock}${threadBlock}</section>`;
+  const frozenFork = context.rules === 3 && (item.stagePosts || []).some(post => post.closed_seq !== null) ? `<form data-fork-frozen="true"><h2>Fork a frozen stage</h2><label>Frozen snapshot<select name="from">${(item.stagePosts || []).filter(post => post.closed_seq !== null).map(post => `<option value="snapshot|${escape(post.post_id)}|${escape(post.snapshot_hash)}">${escape(post.kind)} at event ${escape(post.closed_seq)}</option>`).join('')}</select></label><label>Reason<input name="reason" required maxlength="2000"></label><button>Fork frozen stage</button></form>` : '';
+  const seeOpen = context.rules !== 3 || context.activePost?.kind === 'see';
+  const writable = context.rules !== 3 || context.activePost;
+  // Everything that isn't the next step folds into quiet cards, so the page reads top to bottom without a wall of forms.
+  const card = (summary, form, tone = '') => form ? `<details class="action-card${tone}"><summary>${summary}</summary>${form}</details>` : '';
+  const cards = [
+    card('Revise SEE', seeOpen ? revise : ''),
+    card('Fork', fork),
+    card('Fork a frozen stage', frozenFork),
+    card('Check-in', writable ? checkin : ''),
+    card('Reassign steward', writable ? reassign : ''),
+    card('Close experiment: did not help', closeExperiment),
+    card('Shelve', writable ? shelve : '', ' danger-zone'),
+    card('Withdraw this request', withdraw, ' danger-zone'),
+  ].join('');
+  const more = cards ? `<section class="more" aria-labelledby="more-actions"><h2 id="more-actions">More actions</h2>${cards}</section>` : '';
+  const head = `<div class="item-head"><p class="stage">${context.rules === 3 && !context.activePost && context.phase === 'SPECCED' ? 'Branch frozen' : stages[item.state]}</p><h1 class="item-title">${escape(problem)}</h1>` +
+    `<p class="meta">Originator: <a href="/people/${encodeURIComponent(context.originator || context.steward)}">${escape(context.originator || context.steward)}</a>. Current steward: <a href="/people/${encodeURIComponent(context.steward)}">${escape(context.steward)}</a>.</p><p class="meta"><a href="/items/${encodeURIComponent(item.id)}/related">Discover related work</a></p>${handoffLink}</div>`;
   return shell(
     problem,
-    handoffLink + updateSection + (context.rules === 3 && context.activePost ? `<span hidden data-active-post="${escape(context.activePost.id)}" data-post-version="${escape(context.activePost.version)}"></span>` : '') + '<p><a href="/">Back to the work</a></p>' +
-      `<p class="stage">${context.rules === 3 && !context.activePost && context.phase === 'SPECCED' ? 'Branch frozen' : stages[item.state]}</p><h1>${escape(problem)}</h1><p>Originator: <a href="/people/${encodeURIComponent(context.originator || context.steward)}">${escape(context.originator || context.steward)}</a>. Current steward: <a href="/people/${encodeURIComponent(context.steward)}">${escape(context.steward)}</a>.</p><p><a href="/items/${encodeURIComponent(item.id)}/related">Discover related work</a></p>` +
-      `${['TRYING', 'HELPS'].includes(item.state) || context.helpers.length > 0 ? `<p>${progress({ helpers: context.helpers.length, quorum: context.quorum })}</p>` : ''}${reflection}${context.superseded ? `<p>This old approval is superseded. Update the spec, SEND IT!, and get a new leader approval.${context.supersededArtifact ? ' The delivered try is superseded and cannot receive new Helps votes.' : ''}</p>` : ''}${forkedFrom}${nextStepHtml}${commentBlock}${threadBlock}${stageHistory}${effortStatus}<p><small><a href="/words">What do these words mean?</a></small></p><details><summary>AI usage and limits for this item</summary>${effortAllowance}</details>${see}${forkDraft}${questMemo}${specSummary}${decision}${leash}${decisionHistory ? `<section><h2>Decision history</h2><ol>${decisionHistory}</ol></section>` : ''}${erasures ? `<section><h2>Erased content</h2><ol>${erasures}</ol></section>` : ''}${context.rules !== 3 || context.activePost?.kind === 'see' ? revise : '<p>SEE discussion is frozen. Fork it to continue a separate discussion.</p>'}${action}${packetView}${tryThread}${oldTryHistory}${instructions ? `<section><h2>Builder instructions</h2><ol>${instructions}</ol></section>` : ''}${fork}${context.rules === 3 && (item.stagePosts || []).some(post => post.closed_seq !== null) ? `<form data-fork-frozen="true"><h2>Fork a frozen stage</h2><label>Frozen snapshot<select name="from">${(item.stagePosts || []).filter(post => post.closed_seq !== null).map(post => `<option value="snapshot|${escape(post.post_id)}|${escape(post.snapshot_hash)}">${escape(post.kind)} at event ${escape(post.closed_seq)}</option>`).join('')}</select></label><label>Reason<input name="reason" required maxlength="2000"></label><button>Fork frozen stage</button></form>` : ''}${context.rules !== 3 || context.activePost ? shelve : ''}${context.rules !== 3 || context.activePost ? reassign + checkin : ''}${outcomeActions}` +
-      `<h2>What happened</h2><ol>${events.filter(event => event.type !== 'commented' && event.type !== 'revised').map(event => `<li>${eventWords(event)}</li>`).join('')}</ol>`,
+    (context.rules === 3 && context.activePost ? `<span hidden data-active-post="${escape(context.activePost.id)}" data-post-version="${escape(context.activePost.version)}"></span>` : '') + '<p class="backlink"><a href="/">Back to the work</a></p>' + head +
+      `${['TRYING', 'HELPS'].includes(item.state) || context.helpers.length > 0 ? `<p>${progress({ helpers: context.helpers.length, quorum: context.quorum })}</p>` : ''}${reflection}${context.superseded ? `<p>This old approval is superseded. Update the spec, SEND IT!, and get a new leader approval.${context.supersededArtifact ? ' The delivered try is superseded and cannot receive new Helps votes.' : ''}</p>` : ''}${forkedFrom}` +
+      `${nextStepHtml}${updateSection}${talkFirst ? '' : step + tryThread}${conversation}${talkFirst ? step + tryThread : ''}${stageHistory}${effortStatus}` +
+      `${see}${forkDraft}${questMemo}${specSummary}${decision}${leash}${decisionHistory ? `<section><h2>Decision history</h2><ol>${decisionHistory}</ol></section>` : ''}${erasures ? `<section><h2>Erased content</h2><ol>${erasures}</ol></section>` : ''}${seeOpen ? '' : '<p>SEE discussion is frozen. Fork it to continue a separate discussion.</p>'}${packetView}${oldTryHistory}${instructions ? `<section><h2>Builder instructions</h2><ol>${instructions}</ol></section>` : ''}` +
+      `${more}<details><summary>AI usage and limits for this item</summary>${effortAllowance}</details><p><small><a href="/words">What do these words mean?</a></small></p>` +
+      `<h2>What happened</h2><ol class="log">${events.filter(event => event.type !== 'commented' && event.type !== 'revised').map(event => `<li>${eventWords(event)}</li>`).join('')}</ol>`,
+    { leader },
   );
 }
 
@@ -393,7 +425,7 @@ export const htmlHeaders =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
 
-export function questPage(person) {
+export function questPage(person, viewer = {}) {
   return shell('Vision Quest', `
     <p><a href="/">Back to the work</a></p>
     <h1>Vision Quest</h1>
@@ -422,10 +454,10 @@ export function questPage(person) {
         A SHA check detects changed bytes; it doesn't prove that an account is true.</p>
     </section>
     <script type="module" src="/assets/quest-ui.js"></script>
-  `);
+  `, viewer);
 }
 
-export function frozenPostPage(item, post, events, closeout, sourceHashes = [], annexes = []) {
+export function frozenPostPage(item, post, events, closeout, sourceHashes = [], annexes = [], viewer = {}) {
   const relevant = events.slice(post.opened_seq - 1, post.closed_seq);
   const opening = relevant[0];
   const baseSpec = post.kind === 'spec' && opening?.type === 'returned' ? events.find(event => event.type === 'specced' && event.body_hash === opening.spec_hash) : null;
@@ -433,11 +465,11 @@ export function frozenPostPage(item, post, events, closeout, sourceHashes = [], 
   const lines = relevant.map(event => `<li><strong>${escape(event.type)}</strong> by ${escape(event.actor)} on ${escape(event.at)}<pre>${escape(JSON.stringify(Object.fromEntries(Object.entries(event).filter(([key]) => !['type', 'actor', 'at'].includes(key))), null, 2))}</pre>${event.type === 'commented' && sourceHashes.includes(event.body_hash) ? `<p><a href="/items/${encodeURIComponent(item)}/spec?source_comment=${encodeURIComponent(event.body_hash)}">Use as source in current SPEC</a></p>` : ''}</li>`).join('');
   const report = closeout?.state === 'done' ? `<p><a href="/items/${encodeURIComponent(item)}/closeout/${encodeURIComponent(post.post_id)}">Read closing report</a> · <a href="/api/items/${encodeURIComponent(item)}/closeout/${encodeURIComponent(post.post_id)}">JSON</a></p>` : '';
   const updates = annexes.map(row => `<article><p><strong>Found by Effort (AI)</strong>, ${escape(row.at)}. ${escape(row.body.statement)}</p><p>What is new: ${escape((row.body.what_is_new || []).join(' '))}</p><p>It bears on: ${escape((row.body.bears_on || []).join(' '))}</p><p>Why matched: ${escape(row.body.why_matched)}</p><p>What is not known: ${escape((row.body.not_known || []).join(' '))}</p><form data-annex-response="${escape(row.hash)}"><button name="kind" value="relevant">Relevant</button><button name="kind" value="not_relevant">Not relevant</button><button name="kind" value="mute">Mute my pings</button></form></article>`).join('');
-  return shell('Frozen stage', `<p><a href="/items/${encodeURIComponent(item)}">Back to the branch</a></p><h1>Frozen ${escape(post.kind)} post</h1><p>Snapshot ${escape(post.snapshot_hash)}, event ${escape(post.closed_seq)}. Closing report ${escape(closeout?.state || 'unavailable')}.</p>${report}${inherited}<ol>${lines}</ol>${updates ? `<section id="reanalysis-updates"><h2>Updates since this was frozen</h2>${updates}</section>` : ''}<form data-fork-frozen="true"><input type="hidden" name="from" value="snapshot|${escape(post.post_id)}|${escape(post.snapshot_hash)}"><label>Reason<input name="reason" required maxlength="2000"></label><button>Fork frozen stage</button></form>`);
+  return shell('Frozen stage', `<p><a href="/items/${encodeURIComponent(item)}">Back to the branch</a></p><h1>Frozen ${escape(post.kind)} post</h1><p>Snapshot ${escape(post.snapshot_hash)}, event ${escape(post.closed_seq)}. Closing report ${escape(closeout?.state || 'unavailable')}.</p>${report}${inherited}<ol>${lines}</ol>${updates ? `<section id="reanalysis-updates"><h2>Updates since this was frozen</h2>${updates}</section>` : ''}<form data-fork-frozen="true"><input type="hidden" name="from" value="snapshot|${escape(post.post_id)}|${escape(post.snapshot_hash)}"><label>Reason<input name="reason" required maxlength="2000"></label><button>Fork frozen stage</button></form>`, viewer);
 }
 
-export function closeoutPage(item, post, report) {
+export function closeoutPage(item, post, report, viewer = {}) {
   const blocks = ['facts', 'reported_claims', 'assumptions', 'open_questions', 'discussion', 'decisions'].map(name =>
     `<section><h2>${escape(name.replaceAll('_', ' '))}</h2><pre>${escape(JSON.stringify(report[name] || [], null, 2))}</pre></section>`).join('');
-  return shell('Closing report', `<p><a href="/items/${encodeURIComponent(item)}/history/${encodeURIComponent(post)}">Back to frozen post</a></p><h1>Closing report</h1><p>This readable view is generated from the frozen record. It isn't a new decision or an AI sign-off.</p>${blocks}<section><h2>This is wrong / Add context</h2>${report._source_hash ? `<form data-correction="${escape(report._source_hash)}"><label>Attributed note<textarea name="note" required maxlength="2000"></textarea></label><button>This is wrong / Add context</button></form>` : '<p>No source record is available for a correction.</p>'}</section><script src="/assets/app.js" defer></script>`);
+  return shell('Closing report', `<p><a href="/items/${encodeURIComponent(item)}/history/${encodeURIComponent(post)}">Back to frozen post</a></p><h1>Closing report</h1><p>This readable view is generated from the frozen record. It isn't a new decision or an AI sign-off.</p>${blocks}<section><h2>This is wrong / Add context</h2>${report._source_hash ? `<form data-correction="${escape(report._source_hash)}"><label>Attributed note<textarea name="note" required maxlength="2000"></textarea></label><button>This is wrong / Add context</button></form>` : '<p>No source record is available for a correction.</p>'}</section>`, viewer);
 }

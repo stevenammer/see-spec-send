@@ -1,5 +1,8 @@
-export function intelligencePage() {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Investigate work patterns</title><link rel="stylesheet" href="/assets/app.css"></head><body><a class="skip-link" href="#main-content">Skip to main content</a><header><a href="/">See / Spec / Send</a> <a href="/search">Search</a> <a href="/mentoring">Mentoring</a> <button type="button" class="linklike" data-signout>Sign out</button></header><main id="main-content" tabindex="-1">
+import { shell } from './layout.js';
+
+// Investigate runs its own script, which also handles Sign out.
+export function intelligencePage(viewer = {}) {
+  return shell('Investigate work patterns', `
   <h1>Investigate work patterns</h1><p class="intro">Use this to ask a question across several problems at once, such as "Where do refund problems keep getting stuck?". You pick the problems to look at, and the answer has to point back to what people actually wrote.</p>
   <p>Two ways to get an answer. <strong>Prepare evidence packet</strong> builds a bundle of the sources for you to paste into an AI you choose, and makes no AI call. <strong>Run with Effort</strong> asks Effort (the AI) here. Unless your administrator has switched on paid AI analysis, Effort only lists the sources and sends nothing to an outside vendor.</p>
   <p>Ask about how work gets done, what was decided, and what evidence is missing. This tool won't rate people, guess at motives or advise on personnel decisions. Treat any AI answer as unchecked text for a person to review.</p>
@@ -9,5 +12,5 @@ export function intelligencePage() {
   <label>Look at activity from<small>Date and time, in UTC (the clock the server uses).</small><input name="from" type="datetime-local" step="1" required></label><label>Look at activity until<small>Must be in the past.</small><input name="to" type="datetime-local" step="1" required></label><button>Prepare evidence packet</button><button type="button" data-analysis-run>Run with Effort</button></form>
   <section data-analysis-export hidden><h2>Check it, then copy it</h2><p>Only copy what you're allowed to share with the AI you choose. Private mentoring is never included. The packet also carries the answer format and what the sources do and don't cover, so the AI knows the rules.</p><label>Evidence packet<textarea data-analysis-prompt readonly rows="14"></textarea></label><button type="button" data-analysis-copy>Copy evidence packet</button><p data-analysis-copy-status role="status"></p>
   <form data-analysis-review><label>Paste the AI's answer here<small>It must be in the format the packet asks for.</small><textarea name="answer" rows="12" required></textarea></label><button>Check citations and review answer</button></form></section><section data-analysis-answer hidden aria-live="polite"></section>
-  </main><script src="/assets/intelligence.js" defer></script></body></html>`;
+  `, { leader: viewer.leader, current: '/intelligence', scripts: ['/assets/intelligence.js'] });
 }

@@ -123,9 +123,53 @@ document.addEventListener('paste', event => {
   if (text.length > room) setTimeout(() => { limitNote(field).textContent = `What you pasted was longer than the ${Number(field.maxLength).toLocaleString()}-character limit, so the end was cut off. Shorten it or split it into two posts.`; }, 0);
 });
 
+// After a change, the page reloads. Land on the "Next" box that says what happened, not wherever the form was.
+const LANDING = 'sss-land-next';
+function markLanding() {
+  try {
+    if (!/^\/items\//.test(location.pathname)) return;
+    sessionStorage.setItem(LANDING, location.pathname);
+    history.scrollRestoration = 'manual';
+  } catch { /* storage off: the reload keeps the old scroll position */ }
+}
+
+// A long problem shows as a two-line title. One button opens the whole text, and closes it again.
+try {
+  const title = document.querySelector('.item-title');
+  if (title && title.scrollHeight > title.clientHeight + 2) {
+    if (!title.id) title.id = 'item-title';
+    const toggle = document.createElement('button');
+    toggle.type = 'button'; toggle.className = 'title-toggle'; toggle.textContent = 'Show the whole problem';
+    toggle.setAttribute('aria-controls', title.id); toggle.setAttribute('aria-expanded', 'false');
+    toggle.addEventListener('click', () => {
+      const open = title.classList.toggle('is-open');
+      toggle.setAttribute('aria-expanded', String(open)); toggle.textContent = open ? 'Show less' : 'Show the whole problem';
+    });
+    title.insertAdjacentElement('afterend', toggle);
+  }
+} catch { /* the full text is still in the heading for screen readers */ }
+
+// Land after the title button is in place, so nothing moves the box after the scroll.
+try {
+  if (sessionStorage.getItem(LANDING) === location.pathname) {
+    sessionStorage.removeItem(LANDING);
+    const box = document.getElementById('next-step');
+    if (box) { box.scrollIntoView({ block: 'start' }); box.focus({ preventScroll: true }); }
+  }
+} catch { /* nothing to land on */ }
+
+// Times are sent in UTC. Show them in the reader's own time zone; the exact value stays in the datetime attribute.
+try {
+  for (const time of document.querySelectorAll('time[data-local]')) {
+    const date = new Date(time.dateTime);
+    if (!Number.isNaN(date.getTime())) time.textContent = date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  }
+} catch { /* the UTC text stays */ }
+
 document.addEventListener('submit', async event => {
   const form = event.target;
   if (!form.matches('form') || form.hasAttribute('data-quest-form')) return;
+  if (String(form.getAttribute?.('method') || '').toLowerCase() === 'get') return;  // search boxes are plain links
   if (form.closest?.('dialog')?.tagName === 'DIALOG') return;  // the password pop-up closes itself
   event.preventDefault();
   let release = () => {};
@@ -274,6 +318,7 @@ document.addEventListener('submit', async event => {
       }
       await post(`/api/items/${id}/events`, data);
     }
+    markLanding();
     location.reload();
   } catch (error) {
     release();

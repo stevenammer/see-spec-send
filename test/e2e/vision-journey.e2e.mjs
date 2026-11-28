@@ -10,6 +10,9 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+// Secondary actions (fork, shelve, reassign, check-in, withdraw) sit in closed cards. Open the card that holds the form first.
+const openCard = (page, form) => page.locator(`details.action-card:has(${form}):not([open]) > summary`).click();
+
 if (!process.env.NODE_TEST_CONTEXT) await main();
 
 async function main() {
@@ -336,6 +339,7 @@ async function main() {
 
     // 9. A member forks an older spec on a phone, retaining only an explicitly unapproved draft.
     await steven.goto(`${itemUrl}/spec`);
+    await openCard(steven, 'form[data-fork]');
     const selectedFrom = await steven.locator('form[data-fork] option', { hasText: 'Spec v1 (historical)' }).getAttribute('value');
     await steven.locator('form[data-fork] [name=from]').selectOption(selectedFrom);
     const oldSpec = await steven.evaluate(async ({ itemId, hash }) => {
@@ -405,6 +409,7 @@ async function main() {
       assert.ok(refusedReassign >= 400, `${who} direct reassign must be refused, got ${refusedReassign}`);
     }
     await leader.goto(itemUrl);
+    await openCard(leader, 'form[data-event=steward_changed]');
     const reassign = leader.locator('form[data-event=steward_changed]');
     await reassign.locator('[name=steward]').fill('nick');
     await reassign.locator('[name=reason]').fill('too short');
@@ -418,6 +423,7 @@ async function main() {
     assert.equal(await leader.getByText('reassigned the steward').count(), 0, 'a leader cannot bypass the fourteen-day consent rule');
     assert.equal(await rawPost(olive, `/api/items/${itemId}/events`, { type: 'checked_in', note: 'I consent to Nick taking this work.', consent: true }), 201);
     await leader.reload();
+    await openCard(leader, 'form[data-event=steward_changed]');
     await leader.locator('form[data-event=steward_changed] [name=steward]').fill('nick');
     await leader.locator('form[data-event=steward_changed] [name=reason]').fill('Olive is moving to another team, Nick owns this now.');
     await leader.locator('form[data-event=steward_changed]').getByRole('button', { name: 'Reassign steward' }).click();
@@ -622,10 +628,12 @@ async function main() {
 
     // 18. A completed/closed parent remains available as a historical fork source.
     await leader.goto(itemUrl);
+    await openCard(leader, 'form[data-event=shelved]');
     await leader.locator('form[data-event=shelved] [name=reason]').fill('Keep this trial as history while trying another direction.');
     await leader.getByRole('button', { name: 'Shelve with a reason' }).click();
     await leader.locator('.stage', { hasText: 'Shelved' }).waitFor();
     await steven.goto(itemUrl);
+    await openCard(steven, 'form[data-fork]');
     await steven.locator('form[data-fork] [name=from]').selectOption({ label: 'SEE v1 (historical)' });
     await steven.locator('form[data-fork] [name=reason]').fill('Start over from the first observation after this trial closed.');
     await steven.getByRole('button', { name: 'Fork', exact: true }).click();

@@ -11,6 +11,9 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+// Secondary actions (fork, shelve, reassign, check-in, withdraw) sit in closed cards. Open the card that holds the form first.
+const openCard = (page, form) => page.locator(`details.action-card:has(${form}):not([open]) > summary`).click();
+
 if (!process.env.NODE_TEST_CONTEXT) await main();
 
 async function main() {
@@ -271,6 +274,7 @@ async function main() {
     // The shelve path: Steven posts, the leader shelves with a reason.
     const second = await postProblem(steven, 'Two spreadsheets hold the same list.');
     await leader.goto(second);
+    await openCard(leader, 'form[data-event=shelved]');
     await leader
       .locator('form[data-event=shelved] [name=reason]')
       .fill('We already pay for a tool that does this.');

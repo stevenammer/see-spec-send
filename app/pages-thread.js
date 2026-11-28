@@ -19,5 +19,6 @@ export function renderThread(events, context, anchorKind = 'see') {
       `${!context.readOnly && context.steward && comment.kind === 'alternative' && (context.rules !== 3 || comment.post_id === context.activePost?.id) ? `<form data-event="commented"><input type="hidden" name="anchor_kind" value="${escape(anchorKind)}"><input type="hidden" name="anchor_hash" value="${escape(anchorHash)}"><input type="hidden" name="parent" value="${escape(comment.body_hash)}"><input type="hidden" name="kind" value="decline"><label>Why not (shown to everyone)<textarea name="comment" required maxlength="4000">I'm not taking this into the current plan.</textarea></label><button>Decline this alternative</button></form>` : ''}` +
       `${context.readOnly || (context.rules === 3 && comment.post_id !== context.activePost?.id) ? '' : `<form data-event="commented"><input type="hidden" name="anchor_kind" value="${escape(anchorKind)}"><input type="hidden" name="anchor_hash" value="${escape(anchorHash)}"><input type="hidden" name="parent" value="${escape(comment.body_hash)}"><input type="hidden" name="kind" value="comment"><label>Reply<textarea name="comment" required maxlength="4000"></textarea></label><button>Reply</button></form>`}${render(comment.body_hash)}</li>`
   ).join('')}</ol>`;
-  return render('');
+  // No comments here yet: return nothing, so each page can show its own empty-state sentence.
+  return comments.length ? render('') : '';
 }

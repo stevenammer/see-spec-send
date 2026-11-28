@@ -28,6 +28,7 @@ import { TeamsBot, loadTeamsConfig, writeTeamsAppFolder } from './channels/teams
 import { createServerFor, isLoopback } from './app/http.js';
 import { createBundleServer } from './app/bundle-origin.js';
 import { Integrations, recoverStaleSending } from './app/integrations.js';
+import { SlackConnector, SLACK_SCOPES, readSlackConfig, slackConfigPath, slackManifest, slackSecrets, toYaml } from './channels/slack.js';
 import { questModelService } from './provider/quest-service.js';
 import { QUEST_SYSTEM } from './provider/vision-quest.js';
 import { validateCompletion } from './provider/index.js';
@@ -241,6 +242,27 @@ async function run(argv, env, write) {
     const maxAgeMs = Number(match[1]) * ({ s: 1000, m: 60_000, h: 3_600_000 }[match[2]]);
     write(JSON.stringify(promoteStandby({ from, db, keyFile: value('--key-file') || null, maxAgeMs, force: args.includes('--force') })));
     return;
+  }
+  if (command === 'slack') {
+    // Neither command opens the database. Neither prints a secret: `check` only says whether the named variables are set.
+    if (args[0] === 'manifest') {
+      const format = value('--format') || 'yaml';
+      if (!['yaml', 'json'].includes(format)) fail('--format must be yaml or json');
+      const url = value('--url') || fail('usage: slack manifest --url https://your-host [--name NAME] [--command /see] [--format yaml|json]');
+      const manifest = slackManifest({ url, name: value('--name') || undefined, command: value('--command') || readSlackConfig(env)?.command || '/see' });
+      write(format === 'json' ? JSON.stringify(manifest, null, 2) : toYaml(manifest));
+      return;
+    }
+    if (args[0] === 'check') {
+      const config = readSlackConfig(env) || fail(`no Slack config at ${slackConfigPath(env)}`);
+      const problems = [];
+      try { slackSecrets(config, env); } catch (error) { problems.push(error.message); }
+      write(JSON.stringify({ ok: problems.length === 0, enabled: config.enabled, app: config.appId, workspaces: config.workspaces.length,
+        channels: Object.keys(config.channels).length, directMessages: Boolean(config.directMessages), command: config.command, scopes: SLACK_SCOPES, problems }, null, 2));
+      if (problems.length) process.exitCode = 1;
+      return;
+    }
+    fail('use slack manifest --url https://your-host [--format yaml|json], or slack check');
   }
   if (command === 'oidc' && args[0] === 'check') {
     // `oidc check --config FILE`: contact the provider (discovery and keys only, no sign-in) and say what is ready or missing.
@@ -678,6 +700,10 @@ async function run(argv, env, write) {
       teams = await TeamsBot.create(teamsConfig, { store, env, origin });
       write(`Teams connector enabled for tenant ${teamsConfig.tenantId} at ${origin}/api/channels/teams/messages`);
     }
+    // Slack is on only when sss.slack.json exists and says enabled. Its secrets come only from the variables it names.
+    const slackConfig = readSlackConfig(env);
+    const slack = slackConfig?.enabled ? new SlackConnector(store, { config: slackConfig, ...slackSecrets(slackConfig, env), origin }) : null;
+    if (slack) write(`Slack connector enabled for ${slackConfig.workspaces.length} workspace(s).`);
     let questModel = null;
     let analysisGateway = null;
     if (args.includes('--analysis-provider')) {
@@ -734,7 +760,7 @@ async function run(argv, env, write) {
     }
     const bundleServer = bundlePort === null ? null : createBundleServer({ store, secret: randomBytes(32), hostSuffix: bundleHostSuffix, appOrigin: origin });
     if (bundleServer) await new Promise(resolve => bundleServer.listen(bundlePort, host, resolve));
-    const server = createServerFor({ store, auth, integrations, questModel, analysisGateway, secure, origin, trustedProxy, tls, bundleServer, env, databasePath: file, auditLog,
+    const server = createServerFor({ store, auth, integrations, questModel, analysisGateway, secure, origin, trustedProxy, tls, bundleServer, env, databasePath: file, auditLog, slack,
       disablePasswordLogin: args.includes('--disable-password-login'), teams });
     await new Promise(resolve => server.listen(port, host, resolve));
     stopOnSignal(server, store, { timers: [effortTimer].filter(Boolean), stops: [() => reanalysisSchedule?.stop()], bundleServer });

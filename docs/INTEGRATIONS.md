@@ -40,6 +40,16 @@ The older test-only seam. It accepts recorded fake activity payloads signed with
 
 External IDs only map to people through `channel map add --channel teams --tenant TENANT --team TEAM --external-user USER --person PERSON` (for the real connector: the tenant GUID, the `19:...@thread.tacv2` team ID and the person's Entra object ID; GUIDs are stored in lower case). Tenant mismatch, guests, unmapped users, exact repeats, and inactive channel teams are refused.
 
+## Slack app connector
+
+`channels/slack.js` is a real Slack app connector, set up with [Slack setup](SLACK_SETUP.md). It has been tested only against a fake Slack Web API and signed fixture requests, not a real workspace.
+
+- **Inbound:** `POST /api/integrations/slack/events`, `/commands` and `/interactivity`. Each request must carry Slack's v0 signature: `X-Slack-Signature: v0=` hex HMAC-SHA256 of `v0:` + `X-Slack-Request-Timestamp` + `:` + the raw body, with the timestamp inside five minutes, compared in constant time before anything is parsed. A bad signature gets 401. `url_verification` is answered only when signed. Each `event_id` is handled once, so Slack retries (`X-Slack-Retry-Num`) and replays are acknowledged and skipped.
+- **What it handles:** `app_mention` events, direct `message` events, a **See it** message shortcut and a `/see` command. Each makes a preview receipt through the shared channel adapter, shown only to that person. A **File it** button confirms it into a canonical SEE, the same path as Teams and the native forum. A later @mention in the thread of a filed message becomes an anchored comment.
+- **Who can act:** only Slack users mapped with `channel map add --channel slack`, in a configured workspace and app, in a listed channel (or a direct message when allowed). Bots, the app itself, guests, deactivated accounts and people from other organizations (including shared channels) are refused, using the event's own fields and then Slack's `users.info`.
+- **Outbound:** `chat.postEphemeral` for previews and `chat.postMessage` for replies, threaded when the source was in a thread. The bot token comes from the environment variable that `sss.slack.json` names. Calls go only to `https://slack.com/api/` for a fixed list of methods, through the pinned, private-address-refusing dialer in `provider/safe-http.js`. Slack's `response_url` is never used.
+- **Config:** `sss.slack.json` beside the database (or `SSS_SLACK_FILE`), owner-only, holding variable names and never secrets. `node cli.js slack manifest --url https://your-host` prints the app manifest with exactly the scopes the code uses. `node cli.js slack check` reports whether the named variables are set.
+
 Create secrets at the terminal. The CLI never prints them again.
 
 ```sh
@@ -79,7 +89,7 @@ const expected = createHmac('sha256', secret).update(`${timestamp}.`).update(raw
 if (!timingSafeEqual(Buffer.from(expected), Buffer.from(signature.replace(/^sha256=/, '')))) throw Error('bad signature');
 ```
 
-**Slack workflow:** use a webhook step or tiny internal relay that stores and uses the signing secret. **Teams flow:** use an Azure Function or another internal signing step before its HTTP action. **Generic script:** serialize once, sign those same bytes, and retry only with the same idempotency key.
+**Slack workflow:** use a webhook step or tiny internal relay that stores and uses the signing secret. For a Slack app people talk to directly, use the [Slack app connector](#slack-app-connector) instead. **Teams flow:** use an Azure Function or another internal signing step before its HTTP action. **Generic script:** serialize once, sign those same bytes, and retry only with the same idempotency key.
 
 ## Outbound
 

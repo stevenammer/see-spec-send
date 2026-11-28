@@ -313,7 +313,7 @@ const mutants = [
   ['account disabled sign-in refused', 'user.disabled === 1 || temporaryUsed', 'false || temporaryUsed'],
   ['account disable ends sessions', 'this.guardLeader(id);\n        this.revokePerson(id);', 'this.guardLeader(id);'],
   ['account disabled session refused', 'row.disabled === 1 || row.expires', 'false || row.expires'],
-  ['account disabled OIDC refused', "if (this.isDisabled(identity.id)) throw new Error('person disabled');", "if (false) throw new Error('person disabled');"],
+  ['account disabled OIDC refused', "if (this.isDisabled(person)) throw new Error('person disabled');", "if (false) throw new Error('person disabled');"],
   ['reset code single use', 'const temporaryUsed = user?.must_change === 1 && user?.temp_used === 1;', 'const temporaryUsed = false;'],
   ['reset code marks itself used', "if (user.must_change === 1) this.db.prepare('UPDATE users SET temp_used=1 WHERE id=?').run(id);", 'undefined;'],
   ['temporary password restricts the session', "if (session.must_change === 1) {\n        if (req.method === 'GET' && !url.pathname.startsWith('/api/'))", "if (false) {\n        if (req.method === 'GET' && !url.pathname.startsWith('/api/'))"],

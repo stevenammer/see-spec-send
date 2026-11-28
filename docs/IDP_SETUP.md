@@ -42,6 +42,27 @@ Then prove it with a person: sign in once, then try to approve something in a te
 
 Standard OIDC. The issuer is `https://accounts.google.com`. Domain restriction comes from the `hd` claim in Google's own tooling, which this app does not read; use `allowedEmailDomains` (Google sends a verified `email`). Approval step-up through Google is likewise unproven.
 
+## Provisioning with SCIM (Okta and Entra)
+
+Tested only against scripted Okta-style and Entra-style clients (`test/scim-okta.test.mjs`, `test/scim-entra.test.mjs`), not against a real tenant. Rules, assumptions and the full command list are in [SCIM.md](SCIM.md).
+
+### Okta
+
+1. `node cli.js scim org add --org NAME --issuer https://YOUR-OKTA-DOMAIN --link subject` (use the same issuer as `oidc.json`), then `node cli.js scim token create --org NAME`.
+2. In the app integration, turn on SCIM provisioning. Base URL `https://YOUR-HOST/scim/v2`, unique identifier field `userName`, authentication "HTTP Header" with the token as the Bearer value. Use "Test API credentials".
+3. Turn on Create Users, Update User Attributes and Deactivate Users. Leave password push off; a password is accepted and thrown away.
+4. Keep Okta's default `externalId` (the Okta user ID). It's also the OIDC `sub`, and that's how sign-in finds the provisioned person.
+5. For roles, push a group (Push Groups) and map it: `node cli.js scim map add --org NAME --group "GROUP NAME" --role leader --confirm-leader`.
+6. Check it: assign one test user, see them in `/scim/v2/Users`, sign in as them, deactivate them in Okta and confirm their open session stops working.
+
+### Microsoft Entra ID
+
+1. `node cli.js scim org add --org NAME --issuer https://login.microsoftonline.com/TENANT-ID/v2.0 --link entra-oid --tenant TENANT-ID`, then create a token.
+2. Enterprise application, Provisioning, Automatic. Tenant URL `https://YOUR-HOST/scim/v2`, secret token as above. Test the connection.
+3. In attribute mappings, **map `objectId` to `externalId`** (the default is `mailNickname`). Entra's `sub` claim is pairwise and never reaches SCIM. The tie is the `oid` claim inside your pinned tenant, so the ID token must carry `oid` and `tid` (it does by default).
+4. Group roles: map on the group's object ID (Entra sends it as the group `externalId`). To use the `groups` claim too, add `--groups-claim groups` and configure group claims as object IDs. A token with group overage counts as no groups.
+5. **Unverified:** Entra's exact PATCH shapes vary by tenant age and feature flags. Booleans sent as `"False"`, capitalized ops and value-list member removal are handled. Watch the provisioning logs in a test tenant first.
+
 ## If something fails
 
 The server prints one generic refusal and logs the outcome without secrets (see `docs/RUNBOOK.md`). Run `oidc check` first; it names the usual causes.

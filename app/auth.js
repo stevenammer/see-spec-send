@@ -1,6 +1,7 @@
 import { createHash, randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { invalid } from '../core/errors.js';
+import { Provisioning } from './provisioning.js';
 
 const scrypt = promisify(scryptCallback);
 // Entries of 12 or more characters matter: the policy's length floor is 12, so shorter entries never reach the check.
@@ -26,7 +27,7 @@ const failureRowCap = 100_000;
 // An unknown ID gets one scrypt run at the current cost, the same as a real account. It can never match.
 const decoyRecord = () => `scrypt$${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$${randomBytes(16).toString('base64url')}$${randomBytes(64).toString('base64url')}`;
 const validAccountId = value => typeof value === 'string' && /^[a-z][a-z0-9._-]{0,63}$/.test(value)
-  && value !== 'effort' && !value.startsWith('agent:') && !value.startsWith('source:') && !value.startsWith('oidc-') && !/^[a-f0-9]{64}$/.test(value);
+  && value !== 'effort' && !value.startsWith('agent:') && !value.startsWith('source:') && !value.startsWith('oidc-') && !value.startsWith('scim-') && !/^[a-f0-9]{64}$/.test(value);
 
 export class Auth {
   constructor(store, options = {}) {
@@ -34,6 +35,7 @@ export class Auth {
     this.db = store.db;
     this.clock = options.clock || now;
     this.oidc = options.oidc || null;
+    this.provisioning = new Provisioning(store, { clock: this.clock });
     this.buckets = new Map();
     this.lastBucketTime = -Infinity;
   }
@@ -184,19 +186,23 @@ export class Auth {
     if (!this.oidc) throw new Error('OIDC unavailable');
     const identity = await this.oidc.complete(response);
     if (identity.purpose !== 'login') throw new Error('OIDC response refused');   // a step-up answer is never a sign-in
-    if (this.isDisabled(identity.id)) throw new Error('person disabled');
-    // Claims never change an existing local account or grant leadership. An
-    // administrator may promote the opaque mapped ID through the normal path.
+    // A provisioned person is found by an existing link, or by their organization's link rule (app/provisioning.js).
+    // Anyone else keeps the opaque issuer-and-subject ID exactly as before.
+    const { person, org } = this.provisioning.resolveSignIn(identity);
+    if (this.isDisabled(person)) throw new Error('person disabled');
+    // Claims never change an existing local account. Leadership comes only from an administrator or from a
+    // group mapping the operator added on the command line, and every grant is audited.
     try {
-      const actor = this.store.actor(identity.id, '');
+      const actor = this.store.actor(person, '');
       if (actor.kind !== 'person') throw new Error('OIDC identity collision');
     } catch (error) {
       if (error.message !== 'unknown actor') throw error;
-      if (!this.oidc.autoProvision) throw new Error('OIDC person is not provisioned');
-      this.store.registerPerson(identity.id, { leader: false });
+      if (!this.oidc.autoProvision || person !== identity.id) throw new Error('OIDC person is not provisioned');
+      this.store.registerPerson(person, { leader: false });
     }
-    this.revokePerson(identity.id);
-    return this.newSession(identity.id, 'oidc');
+    this.provisioning.signedIn(person, org, identity.claims);
+    this.revokePerson(person);
+    return this.newSession(person, 'oidc');
   }
 
   async login(id, password, ip = 'local') {
@@ -408,7 +414,7 @@ export class Auth {
     const session = this.session(value);
     if (!session || session.auth_method !== 'oidc') throw invalid('step-up unavailable');
     const identity = await this.oidc.complete(response);
-    if (identity.purpose !== 'stepup' || identity.sessionDigest !== hash(value) || identity.id !== session.person) throw invalid('step-up unavailable');
+    if (identity.purpose !== 'stepup' || identity.sessionDigest !== hash(value) || this.provisioning.personFor(identity) !== session.person) throw invalid('step-up unavailable');
     this.db.prepare('UPDATE sessions SET stepup=?,stepup_used=0 WHERE digest=?').run(this.clock(), hash(value));
     return { next: identity.next };
   }

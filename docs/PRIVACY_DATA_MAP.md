@@ -5,6 +5,7 @@ What is stored, where, who can read it, how long it stays, and how erasure reach
 | Data class | Where | Who can read it | Retention today | Erasure |
 | --- | --- | --- | --- | --- |
 | Accounts (id, password hash, role) | `users` table | Leaders through the administration page or CLI; the person for their own account | Until the person is removed | Disable or remove through the administration controls. **Not decided:** a retention period after someone leaves. |
+| Provisioned profiles from an identity provider (userName, name, emails, phone, title, department, manager ID) and group membership | `scim_users`, `scim_groups`, `scim_group_members` | That organization's SCIM token; the operator through the database | Until the provider deletes the user | A SCIM DELETE clears the profile and memberships and keeps the person's ID and history. Backups keep older copies. See `docs/SCIM.md`. |
 | Work posts, comments, specs, decisions | `events` and `bodies` | Anyone allowed to read the item (workspace-wide, or the audience group for restricted work) | Indefinite | Author or steward erase removes the body text; the chain keeps hashes. |
 | Restricted-work existence | `events` first record | Anyone, as "a restricted case exists, ask its steward" | Indefinite | Same as above. |
 | Reflection notes | The person's own browser only | Only that person, on that device | Until the person deletes them | The person deletes or exports them. The server holds nothing. |

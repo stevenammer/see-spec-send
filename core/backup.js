@@ -1,4 +1,5 @@
-import { chmodSync, closeSync, existsSync, fchmodSync, lstatSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, fchmodSync, lstatSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { Store } from './store.js';
 import { userVersion } from './migrations.js';
@@ -79,14 +80,16 @@ function verifyCopy(file) {
   }
 }
 
-// With keyFile, the plaintext snapshot is staged beside the target, sealed into the target, and
+// With keyFile, the plaintext snapshot is staged in a private temporary directory beside the target, sealed into the target, and
 // the staging files are removed. Without it, the snapshot is the target, as before.
 export function writeBackup(store, target, { keyFile = null } = {}) {
   if (existsSync(target) || existsSync(manifestPath(target))) throw new Error('backup target exists');
   requireNoSidecars(target, 'backup target');
   const key = keyFile ? backupKey(keyFile, { create: true }) : null;
-  const staging = keyFile ? `${target}.plain` : target;
-  let ownsStaging = false;
+  // An encrypted backup stages its plaintext in a fresh private directory (mode 0700, made by
+  // mkdtemp next to the target), so no other path is checked by name and nothing outside it is touched.
+  let stagingDir = null;
+  let staging = target;
   const latch = {
     database: store.db.prepare('SELECT killed FROM worker_control WHERE id=1').get().killed === 1,
     file: Boolean(store.killFile && existsSync(store.killFile)),
@@ -94,11 +97,8 @@ export function writeBackup(store, target, { keyFile = null } = {}) {
   closeSync(openSync(target, 'wx', 0o600));
   try {
     if (keyFile) {
-      // Create the staging file exclusively first, then look for stray sidecars, so nothing is
-      // checked by name and then opened later. A stray sidecar isn't ours: remove only the file we made.
-      closeSync(openSync(staging, 'wx', 0o600));
-      try { requireNoSidecars(staging, 'backup staging path'); } catch (error) { rmSync(staging, { force: true }); throw error; }
-      ownsStaging = true;
+      stagingDir = mkdtempSync(join(dirname(target), '.sss-backup-'));
+      staging = join(stagingDir, 'plain.sqlite');
     }
     snapshot(store, staging);
     const counts = verifyCopy(staging);
@@ -116,7 +116,7 @@ export function writeBackup(store, target, { keyFile = null } = {}) {
     remove(target);
     throw error;
   } finally {
-    if (ownsStaging) remove(staging);
+    if (stagingDir) rmSync(stagingDir, { recursive: true, force: true });
   }
 }
 

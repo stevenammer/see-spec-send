@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs, { existsSync, mkdtempSync, readFileSync, readlinkSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -78,15 +78,15 @@ test('restore writes the verified bytes even if the source path changes after re
   assert.equal(restored.db.prepare('SELECT id FROM actors WHERE id=?').get('fictional-later'), undefined);
 });
 
-test('an encrypted backup refuses an occupied staging file and leaves it intact', t => {
+test('an encrypted backup leaves a file at the old staging path intact', t => {
+  // Staging used to be `${target}.plain`; it now lives in a private mkdtemp directory, so a file there is never touched.
   const dir = mkdtempSync(join(tmpdir(), 'sss-backup-staging-'));
   const store = new Store(join(dir, 'db.sqlite')); t.after(() => store.close());
   const target = join(dir, 'encrypted.sqlite');
   writeFileSync(`${target}.plain`, 'Fictional staging file already here');
-  assert.throws(() => writeBackup(store, target, { keyFile: join(dir, 'backup.key') }), /EEXIST/);
+  assert.equal(writeBackup(store, target, { keyFile: join(dir, 'backup.key') }).encrypted, true);
   assert.equal(readFileSync(`${target}.plain`, 'utf8'), 'Fictional staging file already here');
-  assert.equal(existsSync(target), false);
-  assert.equal(existsSync(`${target}.manifest.json`), false);
+  assert.equal(existsSync(`${target}.manifest.json`), true);
 });
 
 test('restore refuses a copy whose database stop latch cannot be written', t => {
@@ -101,13 +101,17 @@ test('restore refuses a copy whose database stop latch cannot be written', t => 
   assert.equal(existsSync(source), true);
 });
 
-test('an encrypted backup refuses a stray staging sidecar, keeps it, and leaves nothing behind', t => {
+test('an encrypted backup stages privately: a stray file beside the target is left alone and nothing is left behind', t => {
   const dir = mkdtempSync(join(tmpdir(), 'sss-backup-staging-'));
   const store = new Store(join(dir, 'db.sqlite')); t.after(() => store.close());
   const target = join(dir, 'sealed.sqlite'), keyFile = join(dir, 'backup.key');
   writeFileSync(`${target}.plain-wal`, 'Fictional stray sidecar');
-  assert.throws(() => writeBackup(store, target, { keyFile }), /backup staging path has a stray -wal/);
+  const before = new Set(readdirSync(dir));
+  const manifest = writeBackup(store, target, { keyFile });
+  assert.equal(manifest.encrypted, true);
   assert.equal(readFileSync(`${target}.plain-wal`, 'utf8'), 'Fictional stray sidecar');
-  assert.equal(existsSync(`${target}.plain`), false);
-  assert.equal(existsSync(target), false);
+  const added = readdirSync(dir).filter(name => !before.has(name)).sort();
+  assert.deepEqual(added, ['backup.key', 'sealed.sqlite', 'sealed.sqlite.manifest.json'], 'only the key, the backup and its manifest are new');
+  const scratch = join(dir, 'restored.sqlite');
+  assert.equal(verifyBackup(target, scratch, { keyFile }).ok, true);
 });

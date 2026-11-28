@@ -401,6 +401,8 @@ export function createHandler({ auth, store, integrations, questModel = null, an
       const readable = item => session && canRead(session.person, store.readScope(item), readPolicy);
       const ip = clientAddress(req, trustedProxy);
       const admin = () => Boolean(session && store.actor(session.person, '').leader);
+      // For the header: an unregistered session holder is simply not a leader.
+      const leaderView = () => { try { return { leader: admin() }; } catch { return { leader: false }; } };
       // With password sign-in off, nothing that creates or changes a password account may work either: not invitations,
       // not their page, not a password change. Otherwise an old invitation would be a way around the identity provider.
       if (disablePasswordLogin && ['/api/invite/redeem', '/redeem', '/api/password', '/password'].includes(url.pathname)) return json(res, 404, { error: 'not found' });
@@ -494,7 +496,7 @@ export function createHandler({ auth, store, integrations, questModel = null, an
         res.setHeader('set-cookie', cookie(login.value));
         return json(res, 201, { csrf: login.csrf });
       }
-      if (req.method === 'GET' && url.pathname === '/words') return page(res, wordsPage());
+      if (req.method === 'GET' && url.pathname === '/words') return page(res, wordsPage(session ? leaderView() : { signedOut: true }));
       if (req.method === 'GET' && url.pathname === '/signin') return page(res, signInPage({ oidc: Boolean(auth.oidc), password: !disablePasswordLogin }));
       if (req.method === 'GET' && url.pathname === '/redeem') return page(res, redeemPage());
       if (req.method === 'POST' && url.pathname === '/api/logout') {
@@ -535,11 +537,11 @@ export function createHandler({ auth, store, integrations, questModel = null, an
         // The JSON list already hides restricted items from people outside their audience. The page has to as well.
         return page(res, feedPage(listing.items.filter(item => readable(item.id)), listing.next, { person: session.person, leader }));
       }
-      if (req.method === 'GET' && url.pathname === '/items/new') return page(res, newItemPage());
+      if (req.method === 'GET' && url.pathname === '/items/new') return page(res, newItemPage({ leader }));
       if (req.method === 'GET' && url.pathname === '/quest') {
-        return page(res, questPage(session.person));
+        return page(res, questPage(session.person, { leader }));
       }
-      if (req.method === 'GET' && url.pathname === '/intelligence') return page(res, intelligencePage());
+      if (req.method === 'GET' && url.pathname === '/intelligence') return page(res, intelligencePage({ leader }));
       if (req.method === 'POST' && url.pathname === '/api/intelligence/package')
         return json(res, 200, evidencePackage(store, session.person, input, { clock }));
       if (req.method === 'POST' && url.pathname === '/api/intelligence/review') {
@@ -561,16 +563,16 @@ export function createHandler({ auth, store, integrations, questModel = null, an
         return json(res, 201, challengeAnalysisReceipt(store, session.person, analysisReceipt[1], input.text, new Date(clock()).toISOString()));
       }
       if (req.method === 'GET' && url.pathname === '/mentoring')
-        return page(res, mentoringHome(session.person, mentoring.opted(session.person), mentoring.directory(session.person), mentoring.list(session.person)));
+        return page(res, mentoringHome(session.person, mentoring.opted(session.person), mentoring.directory(session.person), mentoring.list(session.person), { leader }));
       const evidenceView = url.pathname.match(/^\/mentoring\/evidence\/([^/]+)$/);
       if (req.method === 'GET' && evidenceView) {
         const evidence = mentoring.evidence(session.person, evidenceView[1]);
-        return evidence ? page(res, mentoringEvidence(session.person, evidence)) : json(res, 404, { error: 'not found' });
+        return evidence ? page(res, mentoringEvidence(session.person, evidence, { leader })) : json(res, 404, { error: 'not found' });
       }
       const mentorView = url.pathname.match(/^\/mentoring\/([^/]+)$/);
       if (req.method === 'GET' && mentorView) {
         const request = mentoring.read(session.person, mentorView[1]);
-        return request ? page(res, mentoringRequest(session.person, request, mentoring.checkins(session.person, request.id), mentoring.evidenceList(session.person, request.id))) : json(res, 404, { error: 'not found' });
+        return request ? page(res, mentoringRequest(session.person, request, mentoring.checkins(session.person, request.id), mentoring.evidenceList(session.person, request.id), { leader })) : json(res, 404, { error: 'not found' });
       }
       if (req.method === 'POST' && url.pathname === '/api/mentoring/optin') {
         if (!exactKeys(input, ['enabled']) || typeof input.enabled !== 'boolean') throw refused('explicit consent required');
@@ -596,17 +598,17 @@ export function createHandler({ auth, store, integrations, questModel = null, an
       }
       if (req.method === 'GET' && url.pathname === '/search') {
         const query = url.searchParams.get('q') || '';
-        return page(res, searchPage(query, store.search(session.person, query)));
+        return page(res, searchPage(query, store.search(session.person, query), {}, { leader }));
       }
       if (req.method === 'GET' && url.pathname === '/knowledge') {
         const query = url.searchParams.get('q') || '';
         const rows = searchKnowledge(store, session.person, query);
-        return page(res, knowledgePage(query, rows));
+        return page(res, knowledgePage(query, rows, { leader }));
       }
       const personView = url.pathname.match(/^\/people\/([^/]+)$/);
       if (req.method === 'GET' && personView) {
         const subject = decodeURIComponent(personView[1]);
-        return page(res, contributionsPage(subject, store.contributions(session.person, subject)));
+        return page(res, contributionsPage(subject, store.contributions(session.person, subject), { leader }));
       }
       const recordView = url.pathname.match(/^\/items\/([^/]+)\/record\/([a-f0-9]{64})$/);
       if (req.method === 'GET' && recordView) {
@@ -617,7 +619,7 @@ export function createHandler({ auth, store, integrations, questModel = null, an
           || !!store.db.prepare(`SELECT 1 FROM events e JOIN bodies b ON b.hash=e.body_hash
             WHERE e.item=? AND e.type='erased' AND json_extract(b.bytes,'$.body_hash')=?`).get(recordView[1], recordView[2]);
         const canAcknowledge = ['person', 'agent'].includes(store.db.prepare('SELECT kind FROM actors WHERE id=?').get(event.actor)?.kind);
-        return page(res, recordPage(recordView[1], event, erased, canAcknowledge));
+        return page(res, recordPage(recordView[1], event, erased, canAcknowledge, { leader }));
       }
       const relatedView = url.pathname.match(/^\/items\/([^/]+)\/related$/);
       if (req.method === 'GET' && relatedView) {
@@ -625,7 +627,7 @@ export function createHandler({ auth, store, integrations, questModel = null, an
         const first = store.events(relatedView[1])[0];
         if (!first) return json(res, 404, { error: 'not found' });
         const query = (first.original || first.problem || '').match(/[\p{L}\p{N}_-]+/gu)?.slice(0, 4).join(' ') || '';
-        return page(res, searchPage(query, store.search(session.person, query).filter(row => row.item !== relatedView[1]), { related: true }));
+        return page(res, searchPage(query, store.search(session.person, query).filter(row => row.item !== relatedView[1]), { related: true }, { leader }));
       }
       const history = url.pathname.match(/^\/items\/([^/]+)\/history\/([^/]+)$/);
       if (req.method === 'GET' && history) {
@@ -635,7 +637,7 @@ export function createHandler({ auth, store, integrations, questModel = null, an
         const job = store.db.prepare('SELECT state FROM closeout_jobs WHERE item=? AND post_id=? AND snapshot_hash=?').get(history[1], post.post_id, post.snapshot_hash);
         const active = store.read(history[1]).context.activePost;
         const sources = active?.kind === 'spec' ? store.db.prepare("SELECT e.body_hash FROM events e JOIN bodies b ON b.hash=e.body_hash WHERE e.item=? AND e.type='commented' AND b.erased=0").all(history[1]).map(row => row.body_hash) : [];
-        return page(res, frozenPostPage(history[1], post, store.events(history[1]), job, sources, currentAnnexes(store, history[1])));
+        return page(res, frozenPostPage(history[1], post, store.events(history[1]), job, sources, currentAnnexes(store, history[1]), { leader }));
       }
       const specView = url.pathname.match(/^\/items\/([^/]+)\/spec$/);
       if (req.method === 'GET' && specView) {
@@ -648,7 +650,7 @@ export function createHandler({ auth, store, integrations, questModel = null, an
         return page(res, specPage({ id: specView[1], ...state, sourceComment, effortAllowance: effortAllowance(store, session.person, specView[1], clock),
           workspaceResearch: store.db.prepare("SELECT enabled FROM research_config WHERE source='this_workspace'").get()?.enabled === 1,
           effort: store.db.prepare("SELECT kind,state,last_error,post_id FROM effort_jobs WHERE item=? AND kind='spec_draft' ORDER BY created").all(specView[1]),
-          specPostId: state.context.rules === 3 ? store.db.prepare("SELECT post_id FROM stage_posts WHERE item=? AND kind='spec' ORDER BY opened_seq DESC LIMIT 1").get(specView[1])?.post_id : null }, store.events(specView[1]), session.person));
+          specPostId: state.context.rules === 3 ? store.db.prepare("SELECT post_id FROM stage_posts WHERE item=? AND kind='spec' ORDER BY opened_seq DESC LIMIT 1").get(specView[1])?.post_id : null }, store.events(specView[1]), session.person, leader));
       }
       const view = url.pathname.match(/^\/items\/([^/]+)$/);
       if (req.method === 'GET' && view) {
@@ -946,7 +948,7 @@ export function createHandler({ auth, store, integrations, questModel = null, an
         if (!bytes) return json(res, 404, { error: 'not found' });
         const report = JSON.parse(bytes);
         const source = [...(report.facts || []), ...(report.reported_claims || []), ...(report.assumptions || []), ...(report.discussion || []), ...(report.decisions || [])].find(row => typeof row.body_hash === 'string');
-        return page(res, closeoutPage(closeoutPageRoute[1], decodeURIComponent(closeoutPageRoute[2]), { ...report, _source_hash: source?.body_hash || '' }));
+        return page(res, closeoutPage(closeoutPageRoute[1], decodeURIComponent(closeoutPageRoute[2]), { ...report, _source_hash: source?.body_hash || '' }, { leader }));
       }
       const correction = url.pathname.match(/^\/api\/knowledge\/([a-f0-9]{64})\/correction$/);
       if (req.method === 'POST' && correction) {

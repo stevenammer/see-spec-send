@@ -176,13 +176,16 @@ test('Vision Quest mistakes get plain sentences, and only a real saving problem 
   assert.match(quest, /Finish and confirm the guide first\|Answer the current question first\|Confirm the playback first/);
 });
 
-test('Mentoring and Investigate pages can sign out, and mentoring forms are not sent twice', () => {
+test('Mentoring and Investigate pages can sign out, and mentoring forms are not sent twice', async () => {
   const mentoring = readFileSync(new URL('../public/mentoring.js', import.meta.url), 'utf8');
   const investigate = readFileSync(new URL('../public/intelligence.js', import.meta.url), 'utf8');
-  const pagesM = readFileSync(new URL('../app/pages-mentoring.js', import.meta.url), 'utf8');
-  const pagesI = readFileSync(new URL('../app/pages-intelligence.js', import.meta.url), 'utf8');
+  const { mentoringHome } = await import('../app/pages-mentoring.js');
+  const { intelligencePage } = await import('../app/pages-intelligence.js');
   for (const source of [mentoring, investigate]) assert.match(source, /\[data-signout\][\s\S]{0,400}\/api\/logout[\s\S]{0,300}location\.href = '\/signin'/);
-  for (const source of [pagesM, pagesI]) assert.match(source, /<button type="button" class="linklike" data-signout>Sign out<\/button>/);
+  // Each page loads the one script that handles its Sign out button.
+  const pagesM = mentoringHome('nick', false, [], []), pagesI = intelligencePage();
+  for (const page of [pagesM, pagesI]) assert.match(page, /<button type="button" class="linklike" data-signout>Sign out<\/button>/);
+  assert.match(pagesM, /<script src="\/assets\/mentoring\.js" defer><\/script>/); assert.match(pagesI, /<script src="\/assets\/intelligence\.js" defer><\/script>/);
   assert.match(mentoring, /if\(form\.dataset\.busy\)return;/); assert.match(mentoring, /\}catch\{\n  release\(\);/);
   assert.match(mentoring, /You may have been signed out, or the request may have changed/);
 });

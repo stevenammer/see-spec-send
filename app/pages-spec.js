@@ -4,13 +4,13 @@ import { renderThread } from './pages-thread.js';
 import { forkForm, scopeFields, renderEffortAllowance } from './pages.js';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-const shell = (title, content) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)}</title><link rel="stylesheet" href="/assets/app.css"></head><body><a class="skip-link" href="#main-content">Skip to main content</a><header><a href="/">See / Spec / Send</a> <a href="/search">Search</a> <a href="/intelligence">Investigate</a> <a href="/mentoring">Mentoring</a></header><main id="main-content" tabindex="-1">${content}</main><script src="/assets/app.js" defer></script></body></html>`;
+import { shell } from './layout.js';
 
-export function specPage(item, events, person) {
+export function specPage(item, events, person, leader = false) {
   const context = item.context;
   const specs = events.filter(event => event.type === 'specced');
   const current = specs.at(-1);
-  if (!current) return shell('Spec', '<p><a href="/">Back to the work</a></p><h1>Spec</h1><p>No spec has been written yet.</p>');
+  if (!current) return shell('Spec', '<p class="backlink"><a href="/">Back to the work</a></p><h1>Spec</h1><p>No spec has been written yet.</p>', { leader });
   const active = context.rules !== 3 || context.activePost?.kind === 'spec';
   const own = active && context.steward === person;
   const fields = key => escape((current[key] || []).join('\n'));
@@ -41,12 +41,26 @@ export function specPage(item, events, person) {
   const specNext = (() => {
     const mine = context.steward === person;
     if (item.state === 'SPECCED') return mine
-      ? '<div class="next"><p><strong>Next:</strong> read it once more. When it says what you want, press SEND IT! below so a leader can decide whether to try it.</p></div>'
-      : '<div class="next"><p><strong>This spec is not sent yet.</strong> Read it and say what you think in the discussion below.</p></div>';
-    if (item.state === 'SUBMITTED') return `<div class="next"><p><strong>Sent.</strong> A leader who didn't write it decides, on <a href="${itemHref}#decision">the problem's page</a>. They can approve it with a budget, send it back with a reason, or record that it won't be built.</p></div>`;
-    if (item.state === 'SENDING') return '<div class="next"><p><strong>Approved.</strong> A small version is being built.</p></div>';
-    if (item.state === 'TRYING') return `<div class="next"><p><strong>A try is ready.</strong> <a href="${itemHref}">Open the problem's page</a> to use it and say whether it helped.</p></div>`;
+      ? '<div class="next" id="next-step" tabindex="-1"><p><strong>Next:</strong> read it once more. When it says what you want, press SEND IT! below so a leader can decide whether to try it.</p></div>'
+      : '<div class="next" id="next-step" tabindex="-1"><p><strong>This spec is not sent yet.</strong> Read it and say what you think in the discussion below.</p></div>';
+    if (item.state === 'SUBMITTED') return `<div class="next" id="next-step" tabindex="-1"><p><strong>Sent.</strong> A leader who didn't write it decides, on <a href="${itemHref}#decision">the problem's page</a>. They can approve it with a budget, send it back with a reason, or record that it won't be built.</p></div>`;
+    if (item.state === 'SENDING') return '<div class="next" id="next-step" tabindex="-1"><p><strong>Approved.</strong> A small version is being built.</p></div>';
+    if (item.state === 'TRYING') return `<div class="next" id="next-step" tabindex="-1"><p><strong>A try is ready.</strong> <a href="${itemHref}">Open the problem's page</a> to use it and say whether it helped.</p></div>`;
     return '';
   })();
-  return shell('Spec', `${context.rules === 3 && context.activePost ? `<span hidden data-active-post="${escape(context.activePost.id)}" data-post-version="${escape(context.activePost.version)}"></span>` : ''}<p><a href="/items/${encodeURIComponent(item.id)}">Back to the problem</a></p><h1>Spec v${escape(context.specVersion)}</h1>${specNext}<h2>Versions</h2><ol>${versions}</ol><h2>Must do</h2><ul>${current.must.map(value => `<li>${escape(value)}</li>`).join('')}</ul><h2>How we'll know</h2><ul>${current.how_we_know.map(value => `<li>${escape(value)}</li>`).join('')}</ul><h2>Out of scope</h2><ul>${current.out_of_scope.map(value => `<li>${escape(value)}</li>`).join('')}</ul><h2>Assumptions</h2><ul>${(current.assumptions || []).map(value => `<li>${escape(value)}</li>`).join('') || '<li>None recorded.</li>'}</ul><h2>Open questions</h2><ul>${(current.open_questions || []).map(value => `<li>${escape(value)}</li>`).join('') || '<li>None recorded. This isn’t proof that every question is answered.</li>'}</ul>${renderEffortStatus((item.effort || []).filter(job => job.kind === 'spec_draft' && (context.rules !== 3 || job.post_id === item.specPostId)))}<details><summary>AI usage and limits for this item</summary>${renderEffortAllowance(item.effortAllowance)}</details>${scopeSummary}${researchView}${adoption}${update}${send}${forkForm(events, context)}${comment}${ledgerPanel}<h2>Spec thread</h2>${renderThread(events, { ...context, readOnly: !active, steward: own ? context.steward : null }, 'spec') || '<p>No comments yet.</p>'}`);
+  const list = values => values.map(value => `<li>${escape(value)}</li>`).join('');
+  const body = `<section class="spec-body" aria-label="The spec"><h2>Must do</h2><ul>${list(current.must)}</ul><h2>How we'll know</h2><ul>${list(current.how_we_know)}</ul><h2>Out of scope</h2><ul>${list(current.out_of_scope)}</ul>` +
+    `<h2>Assumptions</h2><ul>${list(current.assumptions || []) || '<li>None recorded.</li>'}</ul><h2>Open questions</h2><ul>${list(current.open_questions || []) || '<li>None recorded. This isn’t proof that every question is answered.</li>'}</ul></section>`;
+  const thread = `<section class="thread" aria-label="Conversation">${comment}<h2>Spec thread</h2>${renderThread(events, { ...context, readOnly: !active, steward: own ? context.steward : null }, 'spec') || '<p class="empty">No comments yet. Say what is missing or unclear in this spec.</p>'}</section>`;
+  // Changing or forking the spec is a deliberate step, so it waits in a quiet card instead of filling the page.
+  // Once a leader sends this version back for revision, updating it is the next step, so the form stays open.
+  const sentBack = item.state === 'SPECCED' && ((context.decided?.specHash === context.specHash && context.decided?.disposition === 'return_for_revision') ||
+    events.some(event => event.type === 'returned' && event.spec_hash === context.specHash));
+  const card = (summary, form) => form ? `<details class="action-card"><summary>${summary}</summary>${form}</details>` : '';
+  const cards = card('Update the spec', sentBack ? '' : update) + card('Fork', forkForm(events, context));
+  const more = cards ? `<section class="more" aria-labelledby="more-actions"><h2 id="more-actions">More actions</h2>${cards}</section>` : '';
+  return shell('Spec', `${context.rules === 3 && context.activePost ? `<span hidden data-active-post="${escape(context.activePost.id)}" data-post-version="${escape(context.activePost.version)}"></span>` : ''}<p class="backlink"><a href="/items/${encodeURIComponent(item.id)}">Back to the problem</a></p><h1>Spec v${escape(context.specVersion)}</h1>${specNext}` +
+    `${body}${adoption}${sentBack && update ? `<div class="step">${update}</div>` : ''}${send ? `<div class="step">${send}</div>` : ''}${renderEffortStatus((item.effort || []).filter(job => job.kind === 'spec_draft' && (context.rules !== 3 || job.post_id === item.specPostId)))}${thread}${ledgerPanel}${scopeSummary}${researchView}` +
+    `<h2>Versions</h2><ol>${versions}</ol>${more}<details><summary>AI usage and limits for this item</summary>${renderEffortAllowance(item.effortAllowance)}</details>`, { leader });
+
 }

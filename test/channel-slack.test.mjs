@@ -156,7 +156,7 @@ test('an app mention previews, the person confirms, and the reply goes to slack.
   assert.equal(store.events(item)[0].original, 'The handoff queue duplicates tickets.'); assert.deepEqual(store.events(item)[0].audience, ['Support']);
   const reply = slack.of('chat.postMessage');
   assert.equal(reply.length, 1); assert.equal(reply[0].form.channel, CHANNEL); assert.equal(reply[0].form.thread_ts, undefined);
-  assert.match(reply[0].form.text, new RegExp(`^<@U0OPAL> filed this as a See: https://sss\\.example\\.com/items/${item.replace(/[-]/g, '\\-')}$`));
+  assert.match(reply[0].form.text, new RegExp(`^<@U0OPAL> filed this as a See: https://sss\\.example\\.com/items/${item.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&')}$`));
   // A second click (a new trigger) files nothing new and posts nothing new.
   assert.equal((await post('interactivity', confirmRaw(candidateFrom(preview)))).body.outcome, 'duplicate');
   assert.equal(store.events(item).length, 1); assert.equal(slack.of('chat.postMessage').length, 1);
@@ -280,7 +280,7 @@ test('the message shortcut files the chosen message, previews through chat.postE
   const { body } = await post('interactivity', confirmRaw(candidateFrom(preview)));
   assert.equal(store.events(body.item)[0].actor, 'opal'); assert.equal(store.events(body.item)[0].original, 'Night shift keeps losing the escalation list.');
   assert.equal(slack.of('chat.postMessage')[0].form.thread_ts, '1795000000.000100');
-  assert.ok(slack.calls.every(call => !call.url.includes('hooks.slack.com'))); assertOnlySlackCom(slack.calls);
+  assert.ok(slack.calls.every(call => new URL(call.url).hostname !== 'hooks.slack.com')); assertOnlySlackCom(slack.calls);
   const guest = interaction({ type: 'message_action', callback_id: 'sss_see_it', user: { id: 'U0FAR', team_id: 'T0ELSEWHERE' }, channel: { id: CHANNEL }, message: { ts: '1795000000.000300', text: 'x' } });
   assert.equal((await post('interactivity', guest)).body.reason, 'external');
 });

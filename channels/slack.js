@@ -1,5 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pinnedFetch, redact, resolvePinned } from '../provider/safe-http.js';
 import { assertOwnerOnly } from '../provider/config.js';
@@ -89,9 +89,12 @@ export function validateSlackConfig(parsed) {
 // Returns null when there is no file: Slack is off unless an operator writes one.
 export function readSlackConfig(env = process.env) {
   const file = slackConfigPath(env);
-  if (!existsSync(file)) return null;
-  assertOwnerOnly(statSync(file));
-  let parsed; try { parsed = JSON.parse(readFileSync(file, 'utf8')); } catch { throw Error('invalid Slack config'); }
+  // One open file: no check-then-read gap. A missing file means Slack is off.
+  let fd;
+  try { fd = openSync(file, 'r'); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  let text;
+  try { assertOwnerOnly(fstatSync(fd)); text = readFileSync(fd, 'utf8'); } finally { closeSync(fd); }
+  let parsed; try { parsed = JSON.parse(text); } catch { throw Error('invalid Slack config'); }
   return validateSlackConfig(parsed);
 }
 

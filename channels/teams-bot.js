@@ -4,7 +4,7 @@
 // own Entra tenant, sent only to the serviceUrl of an activity this process validated. No SDK and no npm dependency.
 // What a validated activity may do is decided by channels/adapter.js, the same contract the synthetic adapter uses.
 import { createHash, createPublicKey, verify } from 'node:crypto';
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import { kindOf, refused } from '../core/errors.js';
@@ -41,7 +41,9 @@ const plainObject = value => value !== null && typeof value === 'object' && !Arr
 
 const FIELDS = new Set(['appId', 'tenantId', 'appSecretEnv', 'serviceUrlHosts', 'clockSkewSeconds', 'manifest']);
 const MANIFEST_FIELDS = new Set(['shortName', 'fullName', 'shortDescription', 'fullDescription', 'developerName', 'websiteUrl', 'privacyUrl', 'termsOfUseUrl', 'accentColor', 'appVersion']);
-const SECRET_LOOKING = /secret|password|token|credential|key$/i;
+// A field name that looks like a secret: contains one of these words, or ends in "key". Plain string checks, no regex.
+const SECRET_WORDS = ['secret', 'password', 'token', 'credential'];
+const SECRET_LOOKING = { test: name => { const lower = String(name).toLowerCase(); return SECRET_WORDS.some(word => lower.includes(word)) || lower.endsWith('key'); } };
 
 export function validateTeamsConfig(input, { env = process.env, requireSecret = true } = {}) {
   if (!plainObject(input)) throw Error('Teams configuration is invalid');
@@ -73,8 +75,11 @@ export function validateTeamsConfig(input, { env = process.env, requireSecret = 
 
 // The same protection as sss.providers.json: a file another local user can write could swap in an app ID or tenant.
 export function loadTeamsConfig(file, options = {}) {
-  assertOwnerOnly(statSync(file));
-  let parsed; try { parsed = JSON.parse(readFileSync(file, 'utf8')); } catch { throw Error('Teams configuration is invalid'); }
+  // One open file: the ownership check and the read are about the same file, with no gap to swap it.
+  const fd = openSync(file, 'r');
+  let text;
+  try { assertOwnerOnly(fstatSync(fd)); text = readFileSync(fd, 'utf8'); } finally { closeSync(fd); }
+  let parsed; try { parsed = JSON.parse(text); } catch { throw Error('Teams configuration is invalid'); }
   return validateTeamsConfig(parsed, options);
 }
 
@@ -108,9 +113,11 @@ async function readJson(response, limit = MAX_RESPONSE_BYTES) {
 }
 
 // Teams message bodies are HTML. Only plain text is ever stored or shown back.
+// Strip tags until none are left, so a nested fragment like <<b>script> can't leave a tag behind.
+const stripTags = text => { let previous; do { previous = text; text = text.replace(/<[^<>]*>/g, ''); } while (text !== previous); return text.replace(/[<>]/g, ''); };
 const HTML_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': '\'', apos: '\'', nbsp: ' ' };
 export const plainText = value => typeof value !== 'string' ? '' : value
-  .replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li)>/gi, '\n').replace(/<[^>]*>/g, '')
+  .replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li)>/gi, '\n').replace(/[\s\S]*/, stripTags)
   .replace(/&(amp|lt|gt|quot|#39|apos|nbsp);/g, (_match, name) => HTML_ENTITIES[name])
   .replace(/[ \t\r\f\v]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 

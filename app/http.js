@@ -265,7 +265,7 @@ const validEvent = input => {
 
 const postBinding = req => ({ post_id: req.headers['x-post-id'], post_version: req.headers['x-post-version'] });
 
-export function createHandler({ auth, store, integrations, questModel = null, analysisAskModel = null, analysisGateway = null, secure = true, origin = 'https://localhost', clock = Date.now, log = () => {}, auditLog = null, trustedProxy = false, canRead: readPolicy = defaultCanRead, bundleServer = null, metricsToken = null, databaseSize = () => 0, readiness = null, disablePasswordLogin = false, legacyPosts = false, teams = null }) {
+export function createHandler({ auth, store, integrations, questModel = null, analysisAskModel = null, analysisGateway = null, secure = true, origin = 'https://localhost', clock = Date.now, log = () => {}, auditLog = null, trustedProxy = false, canRead: readPolicy = defaultCanRead, bundleServer = null, metricsToken = null, databaseSize = () => 0, readiness = null, disablePasswordLogin = false, legacyPosts = false, teams = null, slack = null }) {
   if (bundleServer && (!bundleServer.hostSuffix || typeof bundleServer.bundleUrl !== 'function')) throw new Error('invalid bundle server configuration');
   integrations ||= new Integrations(store, { origin });
   const mentoring = new Mentoring(store, { clock });
@@ -341,6 +341,14 @@ export function createHandler({ auth, store, integrations, questModel = null, an
         const raw = await bytes(req, 256 * 1024);
         const answer = await teams.receive({ authorization: req.headers.authorization, raw });
         if (answer.status >= 400 || answer.replyError) emit({ event: 'teams', rid: context.rid, outcome: answer.replyError ? 'reply_failed' : 'refused', status: answer.status, reason: answer.reason });
+        return json(res, answer.status, answer.body);
+      }
+      // Slack's Events API, slash command and interactivity callbacks. channels/slack.js verifies Slack's signature over these raw bytes.
+      const slackRoute = url.pathname.match(/^\/api\/integrations\/slack\/(events|commands|interactivity)$/);
+      if (req.method === 'POST' && slackRoute) {
+        if (!slack) return json(res, 404, { error: 'not found' });
+        const raw = await bytes(req, 64 * 1024).catch(() => { throw invalid('slack body over limit'); });
+        const answer = await slack.handle(slackRoute[1], req.headers, raw);
         return json(res, answer.status, answer.body);
       }
       if (req.method === 'GET' && url.pathname === '/assets/app.js')

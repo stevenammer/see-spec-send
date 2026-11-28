@@ -84,16 +84,132 @@ It accepts one HTML document only. Markdown fences and surrounding commentary
 are stripped deterministically. A failed validation gets one separately metered
 repair request, then the run fails without another retry.
 
+## Presets
+
+A preset fills in the adapter kind, the URL, the pinned host list and the request
+shape for a well-known provider. You still name the model, where the key is read
+from, and the prices. Presets carry no prices, on purpose: list prices change and
+differ by contract and region, and a cap is only as honest as the price it was
+given. A remote preset is refused without reviewed prices, and refused at zero;
+zero is only for a local model.
+
+```sh
+node cli.js provider list --presets
+node cli.js provider add --preset groq --model llama-3.3-70b-versatile \
+  --input-price 590000 --output-price 790000 --default-org your-org-id
+node cli.js provider add --preset ollama --name local --model llama3.2 \
+  --input-price 0 --output-price 0
+```
+
+Prices are whole micro-dollars per million tokens (`590000` is $0.59). The key is
+read at call time from the variable the preset names (`GROQ_API_KEY` here), or
+from `--key-env NAME` or an owner-only `--key-file /abs/path`. A key itself is
+never a flag: `--api-key` and similar are refused. `--disabled` adds the entry
+switched off. `--name` defaults to the preset name.
+
+The saved entry records `"preset": "NAME"`. Every time the file is read, an entry
+that names a preset must still match that preset's URL and host list exactly, a
+remote preset must not set `allowPrivate`, must have nonzero prices and a key
+reference, and a local preset must set `allowPrivate`. Hand-editing the file
+can't widen a preset. For anything else, write the entry yourself and use
+`provider add --file` as before.
+
+| Preset | Kind | URL and pinned host | Key (default variable) | Extra flags | Tested |
+| --- | --- | --- | --- | --- | --- |
+| `openai` | openai | `https://api.openai.com/v1/chat/completions` | `OPENAI_API_KEY` | sends `max_completion_tokens` | Fake server shape test |
+| `azure-openai` | azure | `https://{resource}.openai.azure.com/openai/deployments/{deployment}/chat/completions?api-version=2024-10-21` | `AZURE_OPENAI_API_KEY` as `api-key`, or an Entra app | `--resource`, `--deployment`, optional `--api-version`, `--endpoint-domain cognitiveservices.azure.com`, `--entra-tenant`, `--entra-client`, `--client-secret-env` or `--client-secret-file`, `--max-tokens-field` | Fake server: request, api-key, Entra sign-in, usage, missing usage, metered gateway plain and streamed |
+| `anthropic` | anthropic | `https://api.anthropic.com/v1/messages` | `ANTHROPIC_API_KEY` | | Fake server shape test |
+| `gemini` | gemini | `https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent` | `GEMINI_API_KEY` | text only, no chat proxy | Fake server shape test, thinking tokens metered |
+| `vertex` | vertex | derived from `--location` | service account file, or `--key-env` for express mode | `--project`, `--location`, `--service-account-file` | Config round trip; adapter has its own stand-in tests |
+| `bedrock` | bedrock | `bedrock-runtime.{region}.amazonaws.com` | `AWS_*` environment only | `--region`; `--model` is the model ID | Config round trip; adapter has its own stand-in tests |
+| `mistral` | openai | `https://api.mistral.ai/v1/chat/completions` | `MISTRAL_API_KEY` | | Fake server shape test |
+| `groq` | openai | `https://api.groq.com/openai/v1/chat/completions` | `GROQ_API_KEY` | | Fake server shape test, CLI add |
+| `openrouter` | openai | `https://openrouter.ai/api/v1/chat/completions` | `OPENROUTER_API_KEY` | price the model you name | Fake server shape test |
+| `together` | openai | `https://api.together.xyz/v1/chat/completions` | `TOGETHER_API_KEY` | | Fake server shape test |
+| `deepseek` | openai | `https://api.deepseek.com/chat/completions` | `DEEPSEEK_API_KEY` | | Fake server shape test |
+| `xai` | openai | `https://api.x.ai/v1/chat/completions` | `XAI_API_KEY` | | Fake server shape test |
+| `cohere` | cohere | `https://api.cohere.com/v2/chat` | `CO_API_KEY` | | Fake server: request, tools, usage, missing usage, metered gateway plain and streamed |
+| `fireworks` | openai | `https://api.fireworks.ai/inference/v1/chat/completions` | `FIREWORKS_API_KEY` | | Fake server shape test |
+| `perplexity` | openai | `https://api.perplexity.ai/chat/completions` | `PERPLEXITY_API_KEY` | per-request search fees are not metered | Fake server shape test |
+| `ollama` | openai | `http://127.0.0.1:11434/v1/chat/completions`, `allowPrivate` | none | `--host`, `--port` | Fake server shape test, CLI add |
+| `vllm` | openai | `http://127.0.0.1:8000/v1/chat/completions`, `allowPrivate` | none | `--host`, `--port` | Fake server shape test |
+| `lmstudio` | openai | `http://127.0.0.1:1234/v1/chat/completions`, `allowPrivate` | none | `--host`, `--port` | Fake server shape test |
+| `llamacpp` | openai | `http://127.0.0.1:8080/v1/chat/completions`, `allowPrivate` | none | `--host`, `--port` | Fake server shape test |
+
+"Fake server shape test" means `test/provider-presets.test.mjs` builds the entry
+from the preset, validates it, and sends one completion through an injected
+connector shaped like that provider's documented API. It checks the host that
+would have been dialed, the auth header, the output-limit field and the usage
+mapping. No preset has been called live from this repository. Each vendor's
+current API may differ from its documentation; run one deliberate
+`provider test --name NAME --max-output 1` before relying on it.
+
+Things the meter doesn't see: Perplexity's per-request search fees, OpenRouter
+routing to an upstream with another price, and any provider that bills reasoning
+tokens outside `completion_tokens`. Stream usage depends on the server honoring
+`stream_options.include_usage`; one that ignores it leaves the hold in place
+rather than settling at zero.
+
+## Azure OpenAI
+
+`"kind": "azure"` names the resource and the deployment. The URL and its one
+allowed host are derived from them, so the file can't contain `url`, `hosts` or
+`allowPrivate`. `endpointDomain` may be `openai.azure.com` (the default) or
+`cognitiveservices.azure.com`. `apiVersion` defaults to `2024-10-21`; reasoning
+deployments may need a newer one and `"maxTokensField": "max_completion_tokens"`.
+
+```json
+{
+  "name": "azure-mini",
+  "kind": "azure",
+  "enabled": false,
+  "model": "gpt-4o-mini",
+  "resource": "your-resource",
+  "deployment": "your-deployment",
+  "apiKeyEnv": "AZURE_OPENAI_API_KEY",
+  "price": { "inputMicrosPerMillion": 150000, "outputMicrosPerMillion": 600000 }
+}
+```
+
+The key goes in the `api-key` header, never as a bearer token. To sign in with a
+Microsoft Entra app instead, replace `apiKeyEnv` with
+`"entra": { "tenantId": "...", "clientId": "...", "clientSecretEnv": "AZURE_CLIENT_SECRET" }`
+(or `clientSecretFile`, an absolute owner-only path). The adapter exchanges the
+client secret at `login.microsoftonline.com` for a token scoped to
+`https://cognitiveservices.azure.com/.default`, reuses it until two minutes
+before it expires, and sends it as a bearer token. Give the app only the
+Cognitive Services OpenAI User role on that one resource. Sovereign clouds aren't
+supported. The example price is illustrative; enter the one on your agreement.
+Usage comes from the response's `prompt_tokens` and `completion_tokens`, and the
+existing reserve-then-settle rules apply unchanged: a response without usage is
+refused by `provider test` and the text lanes, and leaves the full hold in the
+chat proxy.
+
+## Cohere
+
+`"kind": "cohere"` speaks the v2 Chat API with a bearer key, using the usual
+`url`, `hosts` and key reference (the `cohere` preset fills them in). Tool
+definitions, tool calls and tool results are translated both ways. Cohere has no
+"call this one function" choice, so a named tool choice offers only that tool and
+requires a call. A streamed request is answered by one ordinary request replayed
+as chunks, so usage always arrives on the last chunk. Cohere reports both
+`billed_units` and `tokens`; the meter settles at the larger of each, so it can
+read slightly above the bill but never below. Neither present, or either
+malformed, counts as no usage.
+
 ## Recipes
 
-OpenAI, Azure OpenAI, Ollama, vLLM, LiteLLM, Groq, OpenRouter, and most company
-gateways use `"kind": "openai"`. Use their chat-completions URL and list only
-the exact DNS host in `hosts`. Azure's deployment URL is allowed as its `url`.
-Ollama or another local server needs `"allowPrivate": true`; use its exact
+Most company gateways, LiteLLM and other OpenAI-compatible servers use
+`"kind": "openai"`. Use their chat-completions URL and list only the exact DNS
+host in `hosts`. Azure OpenAI has its own kind, above, because it needs the
+`api-key` header. A local server needs `"allowPrivate": true`; use its exact
 loopback hostname in `hosts` and its local model may legally be priced at zero.
+`"maxTokensField": "max_completion_tokens"` sends that field instead of
+`max_tokens`, for servers that require it.
 
 Anthropic uses `"kind": "anthropic"` and the Messages endpoint. Gemini uses
-`"kind": "gemini"` and a generateContent endpoint. Both use the same fields
+`"kind": "gemini"` and a generateContent endpoint; its thinking tokens are
+metered as output, because they are billed. Both use the same fields
 above. Put the key's environment-variable name in `apiKeyEnv`, or an absolute
 owner-readable key file in `apiKeyFile`, never both.
 

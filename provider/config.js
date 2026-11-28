@@ -2,6 +2,8 @@ import { existsSync, readFileSync, writeFileSync, chmodSync, statSync } from 'no
 import { dirname, join, resolve } from 'node:path';
 import { adapters } from './adapters.js';
 import { serviceAccountTokens } from './vertex.js';
+import { AZURE_API_VERSION_SHAPE, AZURE_DEPLOYMENT, AZURE_DOMAINS, AZURE_RESOURCE, ENTRA_CLIENT, ENTRA_TENANT, entraTokens } from './azure.js';
+import { checkPreset } from './presets.js';
 import { priceRate } from '../gateway/ledger.js';
 
 const kinds = Object.keys(adapters);
@@ -17,6 +19,33 @@ export function assertOwnerOnly(stat, uid = process.getuid()) {
   return stat;
 }
 const readKeyFile = path => { assertOwnerOnly(statSync(path)); return readFileSync(path, 'utf8').trim(); };
+const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
+const absolute = value => typeof value === 'string' && value.startsWith('/');
+// The Azure branch of validateProvider. URLs and hosts are derived from the resource, so a file can't name either.
+function validateAzure(provider) {
+  if (typeof provider.model !== 'string' || !provider.model || typeof provider.resource !== 'string' || !AZURE_RESOURCE.test(provider.resource)
+    || typeof provider.deployment !== 'string' || !AZURE_DEPLOYMENT.test(provider.deployment)
+    || (provider.apiVersion !== undefined && (typeof provider.apiVersion !== 'string' || !AZURE_API_VERSION_SHAPE.test(provider.apiVersion)))
+    || (provider.endpointDomain !== undefined && !AZURE_DOMAINS.includes(provider.endpointDomain))) throw Error('invalid Azure OpenAI provider');
+  if (['url', 'hosts', 'allowPrivate'].some(key => Object.hasOwn(provider, key))) throw Error('Azure OpenAI URLs and hosts come from the resource name, not the file');
+  if (['apiKey', 'clientSecret', 'client_secret', 'credentials', 'access_token', 'accessToken'].some(key => Object.hasOwn(provider, key))
+    || (provider.entra && ['clientSecret', 'client_secret'].some(key => Object.hasOwn(provider.entra, key)))) throw Error('Azure OpenAI providers name a credential variable or file, not a secret');
+  const viaKey = Object.hasOwn(provider, 'apiKeyEnv') || Object.hasOwn(provider, 'apiKeyFile');
+  const viaEntra = Object.hasOwn(provider, 'entra');
+  if (viaKey === viaEntra) throw Error('Azure OpenAI needs exactly one credential: an API key reference or an Entra app');
+  if (viaKey) {
+    if (provider.apiKeyEnv !== undefined && provider.apiKeyFile !== undefined) throw Error('choose one provider credential reference');
+    if (provider.apiKeyEnv !== undefined && (typeof provider.apiKeyEnv !== 'string' || !ENV_NAME.test(provider.apiKeyEnv))) throw Error('invalid API key environment name');
+    if (provider.apiKeyFile !== undefined && !absolute(provider.apiKeyFile)) throw Error('API key file must be absolute');
+    return;
+  }
+  const entra = provider.entra;
+  if (!entra || typeof entra !== 'object' || Array.isArray(entra) || !ENTRA_TENANT(entra.tenantId) || !ENTRA_CLIENT(entra.clientId)
+    || Object.keys(entra).some(key => !['tenantId', 'clientId', 'clientSecretEnv', 'clientSecretFile'].includes(key))) throw Error('invalid Entra app');
+  if ((entra.clientSecretEnv === undefined) === (entra.clientSecretFile === undefined)) throw Error('choose one Entra client secret reference');
+  if (entra.clientSecretEnv !== undefined && (typeof entra.clientSecretEnv !== 'string' || !ENV_NAME.test(entra.clientSecretEnv))) throw Error('invalid client secret environment name');
+  if (entra.clientSecretFile !== undefined && !absolute(entra.clientSecretFile)) throw Error('client secret file must be absolute');
+}
 export function readProviders(env = process.env) {
   const file = configPath(env); if (!existsSync(file)) return { providers: [], defaults: {} };
   assertOwnerOnly(statSync(file));
@@ -42,9 +71,13 @@ export function validateProvider(provider) {
     if (viaKey && provider.apiKeyEnv && !/^[A-Z_][A-Z0-9_]*$/.test(provider.apiKeyEnv)) throw Error('invalid API key environment name');
     if (viaKey && provider.apiKeyFile && (typeof provider.apiKeyFile !== 'string' || !provider.apiKeyFile.startsWith('/'))) throw Error('API key file must be absolute');
     if (['apiKey', 'private_key', 'privateKey', 'credentials', 'access_token'].some(key => Object.hasOwn(provider, key))) throw Error('Vertex providers name a credential file or variable, not a key');
-  } else if (typeof provider.model !== 'string' || !provider.model) throw Error('invalid provider');
+  } else if (provider.kind === 'azure') validateAzure(provider);
+  else if (typeof provider.model !== 'string' || !provider.model) throw Error('invalid provider');
   if (!provider.price || !integer(provider.price.inputMicrosPerMillion) || !integer(provider.price.outputMicrosPerMillion)) throw Error('priced provider required');
-  if (provider.kind === 'bedrock' || provider.kind === 'vertex') return provider;
+  if (provider.maxTokensField !== undefined && (!['openai', 'azure'].includes(provider.kind) || !['max_tokens', 'max_completion_tokens'].includes(provider.maxTokensField))) throw Error('invalid output token field');
+  // An entry made from a preset must still match that preset's pinned URL, hosts and price rules.
+  if (provider.preset !== undefined) checkPreset(provider);
+  if (provider.kind === 'bedrock' || provider.kind === 'vertex' || provider.kind === 'azure') return provider;
   if (provider.kind === 'command') return provider;
   if (typeof provider.url !== 'string' || !Array.isArray(provider.hosts) || !provider.hosts.length || !provider.hosts.every(host => typeof host === 'string' && host)) throw Error('provider URL and host allowlist required');
   if (provider.apiKeyEnv && provider.apiKeyFile) throw Error('choose one provider credential reference');
@@ -61,6 +94,12 @@ export function providerFor(name, env = process.env) {
     return adapters.bedrock({ ...provider, credentials: { accessKeyId, secretAccessKey, ...(sessionToken ? { sessionToken } : {}) } });
   }
   if (provider.kind === 'vertex' && provider.serviceAccountFile) return adapters.vertex({ ...provider, tokens: serviceAccountTokens({ keyFile: provider.serviceAccountFile }) });
+  if (provider.kind === 'azure' && provider.entra) {
+    const { clientSecretEnv, clientSecretFile, tenantId, clientId } = provider.entra;
+    const clientSecret = clientSecretEnv ? env[clientSecretEnv] : readKeyFile(clientSecretFile);
+    if (!clientSecret) throw Error('provider credential unavailable');
+    return adapters.azure({ ...provider, tokens: entraTokens({ tenantId, clientId, clientSecret }) });
+  }
   const apiKey = provider.apiKeyEnv ? env[provider.apiKeyEnv] : provider.apiKeyFile ? readKeyFile(provider.apiKeyFile) : undefined;
   if ((provider.apiKeyEnv || provider.apiKeyFile) && !apiKey) throw Error('provider credential unavailable');
   return adapters[provider.kind]({ ...provider, apiKey });

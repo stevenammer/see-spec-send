@@ -77,11 +77,13 @@ the same key reports its settled receipt as `202`, and never sends the upstream
 request again.
 
 The shipped fixture returns a synthetic function call and synthetic usage, does
-no network I/O, and has no provider account. The existing OpenAI-compatible
-provider adapter also implements this transport, including bounded SSE parsing,
-when an operator has separately configured and approved it. Other provider
-adapters remain text-only and this route refuses them rather than falling back
-to an unmetered call.
+no network I/O, and has no provider account. The OpenAI-compatible and Azure
+OpenAI adapters also implement this transport, including bounded SSE parsing,
+when an operator has separately configured and approved them. The Anthropic,
+Bedrock, Vertex and Cohere adapters translate to and from their own formats
+(Bedrock, Vertex express mode and Cohere replay one settled answer as a short
+stream). The Gemini, webhook and command adapters remain text-only and this
+route refuses them rather than falling back to an unmetered call.
 
 Before forwarding, `BEGIN IMMEDIATE` validates the live capability and reserves
 input byte bound plus framing and maximum output cost. The real builder, Effort,

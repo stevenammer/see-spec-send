@@ -2,13 +2,43 @@
 
 Integrations can report a problem and receive a small event receipt. They cannot approve, name a steward, vote, say a try helps, or edit an existing item.
 
-## Teams-shaped channel adapter
+## Microsoft Teams
 
-The repository includes a synthetic Teams-shaped adapter in `channels/teams.js`. It accepts only recorded fake activity payloads in tests. A message action creates a preview receipt, then a separate confirmation creates a canonical SEE through the same Store path as the native forum. Mention replies become anchored contributions. Adaptive-card actions go through Store authority and exact packet checks. Channel receipts preserve captured text, source ID/version/hash, audience, and later source changes without rewriting frozen content.
+There are two Teams pieces. Both hand activities to the same channel contract in `channels/adapter.js`, so the rules are the same either way: a message action creates a preview receipt, a separate confirmation creates a canonical SEE through the same Store path as the native forum, mention replies become anchored contributions, adaptive-card actions go through Store authority and exact packet checks, and channel receipts keep the captured text, source ID/version/hash, audience and later source changes without rewriting frozen content.
 
-External IDs only map to people through `channel map add --channel teams --tenant TENANT --team TEAM --external-user USER --person PERSON`. Tenant mismatch, guests, unmapped users, exact repeats of signed payloads (replay protection is incomplete: see the idempotency-key note below), and inactive channel teams are refused. The synthetic signature is HMAC-SHA256 over `timestamp + "." + nonce + "." + recorded payload body`, with a five-minute window and durable nonce receipt. Set the per-channel test secret in the process environment when a host eventually wires this adapter.
+### The Bot Framework connector (`channels/teams-bot.js`)
 
-No real Teams connector is built. There is no Microsoft tenant, Teams SDK, Microsoft Graph call, Entra validation, Bot Framework validation, tenant installation, webhook listener, or credential in this repository. Production callback validation must use Entra ID and Bot Framework JWT validation, not this synthetic HMAC seam.
+A real Bot Framework messaging endpoint at `POST /api/channels/teams/messages`, turned on with `serve --teams-config FILE`. Setup, Azure registration and the app package are in [TEAMS_SETUP.md](TEAMS_SETUP.md).
+
+**Status: built and tested against fakes, not yet against a real Microsoft tenant.** `test/channel-teams-bot.test.mjs` runs an in-process fake of the Bot Framework OpenID metadata and keys, the Microsoft identity token endpoint and the Bot Connector, with locally generated RSA keys. No test touches the network.
+
+Inbound, every activity must carry a Bot Framework JWT, checked the way Microsoft documents for bots:
+
+- `Authorization: Bearer`, a well-formed JWT, `alg` RS256 (and advertised by the metadata), a `kid`, and no embedded-key headers (`jku`, `x5u`, `jwk`, `crit`).
+- Keys from `https://login.botframework.com/v1/.well-known/openidconfiguration` and its `jwks_uri` (issuer must be `https://api.botframework.com`), fetched at startup, refreshed at least once a day, and refetched for an unknown `kid` at most once a minute. RSA keys under 2048 bits are ignored.
+- Issuer `https://api.botframework.com`, audience equal to the bot's app ID, `exp` and `nbf` within a configurable skew (default and maximum 300 seconds).
+- The token's `serviceurl` claim (or `serviceUrl`; if both are present they must agree) must equal the activity's `serviceUrl`.
+- The signing key's `endorsements` must include the activity's `channelId`, and `channelId` must be `msteams`. Failures here answer 403, as Microsoft asks; token failures answer 401.
+- The `serviceUrl` must be HTTPS on the configured host allowlist (default `smba.trafficmanager.net`).
+
+After the token, the connector pins one tenant (`channelData.tenant.id` and `conversation.tenantId` must equal the configured tenant), accepts only team channel conversations, identifies the person by `from.aadObjectId`, asks the Bot Connector for the sender's team membership and refuses anyone whose `userRole` is not `user` (guests, anonymous) or whose tenant or object ID differs, and only then calls the adapter, which refuses unmapped people and disabled or revoked teams. Duplicate deliveries are recognized by activity ID.
+
+Outbound, replies and membership lookups use the Bot Connector REST API with a client-credentials token from `https://login.microsoftonline.com/{tenantId}/oauth2/v2.0/token` (scope `https://api.botframework.com/.default`), cached until five minutes before it expires. They go only to the `serviceUrl` captured when an activity was validated (changing the object afterwards changes nothing), through the same pinned, HTTPS-only, private-address-refusing dialer as providers (`provider/safe-http.js`). Replies are plain text.
+
+Config is a protected file in the style of `sss.providers.json` and `oidc.json`: owner-only, unknown fields refused, and the client secret is named by `appSecretEnv` and read from the environment. A field that looks like an inline secret is refused. `node cli.js teams manifest --config FILE --out DIR` writes `manifest.json` and two placeholder icons, ready to zip and upload.
+
+What it does not do, and why:
+
+- **The activity body is not signed.** Bot Framework tokens bind only `serviceUrl`; anyone holding a stolen, unexpired token could send any body for that service URL. That is the protocol. TLS and short token lifetimes are what protect it.
+- Public cloud only. Government clouds, the Bot Framework Emulator, skills, personal chats and group chats are refused.
+- No proactive messages. The decision-request, freeze and closing-report deliveries in the adapter still only record a receipt; nothing posts them to Teams yet.
+- No Microsoft Graph, no Entra sign-in inside Teams (people still sign in to the web app for anything beyond capture and contributions), no automatic mapping of people.
+
+### The synthetic adapter (`channels/teams.js`)
+
+The older test-only seam. It accepts recorded fake activity payloads signed with HMAC-SHA256 over `timestamp + "." + nonce + "." + recorded payload body`, with a five-minute window and durable nonce receipt. It exists so the channel contract can be tested without any Microsoft shapes. It is not a production transport, and nothing serves it over HTTP.
+
+External IDs only map to people through `channel map add --channel teams --tenant TENANT --team TEAM --external-user USER --person PERSON` (for the real connector: the tenant GUID, the `19:...@thread.tacv2` team ID and the person's Entra object ID; GUIDs are stored in lower case). Tenant mismatch, guests, unmapped users, exact repeats, and inactive channel teams are refused.
 
 Create secrets at the terminal. The CLI never prints them again.
 

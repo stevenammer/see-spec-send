@@ -24,6 +24,7 @@ import { SYSTEM_PROMPT } from './worker/builder/index.js';
 import { Auth } from './app/auth.js';
 import { OidcLogin } from './app/oidc.js';
 import { OidcProvider } from './app/oidc-provider.js';
+import { TeamsBot, loadTeamsConfig, writeTeamsAppFolder } from './channels/teams-bot.js';
 import { createServerFor, isLoopback } from './app/http.js';
 import { createBundleServer } from './app/bundle-origin.js';
 import { Integrations, recoverStaleSending } from './app/integrations.js';
@@ -251,6 +252,17 @@ async function run(argv, env, write) {
     write(JSON.stringify(report, null, 2)); if (!report.ok) process.exitCode = 1;
     return;
   }
+  if (command === 'teams') {
+    // `teams manifest --config FILE --out DIR`: write the Teams app package folder (manifest.json and two icons). No network,
+    // no secret needed: the manifest only names the bot's app ID.
+    if (args[0] !== 'manifest') fail('use teams manifest --config FILE --out DIR');
+    const configFile = value('--config') || fail('missing --config FILE');
+    const out = value('--out') || fail('missing --out DIR');
+    let files;
+    try { files = writeTeamsAppFolder(loadTeamsConfig(configFile, { env, requireSecret: false }), out); } catch (error) { fail(error.message); }
+    write(`Teams app folder written to ${out}: ${files.join(', ')}. Zip those files (not the folder) and upload the zip in Teams.`);
+    return;
+  }
   if (command === 'audit' && args[0] === 'export') {
     if (!existsSync(file)) fail(`database missing at ${file}; nothing was created`);
     const since = value('--since');
@@ -342,9 +354,11 @@ async function run(argv, env, write) {
   if (command === 'channel') {
     if (args[0] !== 'map' || args[1] !== 'add') fail('use channel map add --channel teams --tenant ID --team ID --external-user ID --person ID');
     const channel = value('--channel') || fail('missing --channel');
-    const tenant = value('--tenant') || fail('missing --tenant');
+    // Teams tenant and Entra object IDs are GUIDs; the connector compares them in lower case, so they are stored that way.
+    const teamsGuid = entry => (channel === 'teams' && typeof entry === 'string' ? entry.toLowerCase() : entry);
+    const tenant = teamsGuid(value('--tenant') || fail('missing --tenant'));
     const team = value('--team') || fail('missing --team');
-    const external = value('--external-user') || fail('missing --external-user');
+    const external = teamsGuid(value('--external-user') || fail('missing --external-user'));
     const person = value('--person') || fail('missing --person');
     if (!/^[a-z0-9_-]{1,32}$/i.test(channel) || ![tenant, team, external, person].every(entry => typeof entry === 'string' && entry.length <= 200)) fail('invalid channel mapping');
     store.actor(person);
@@ -656,6 +670,14 @@ async function run(argv, env, write) {
       oidc = new OidcLogin(provider.loginConfig());
     }
     auth.oidc = oidc;
+    let teams = null;
+    if (args.includes('--teams-config')) {
+      const configFile = value('--teams-config') || fail('missing --teams-config FILE');
+      let teamsConfig;
+      try { teamsConfig = loadTeamsConfig(configFile, { env }); } catch (error) { fail(error.message); }
+      teams = await TeamsBot.create(teamsConfig, { store, env, origin });
+      write(`Teams connector enabled for tenant ${teamsConfig.tenantId} at ${origin}/api/channels/teams/messages`);
+    }
     let questModel = null;
     let analysisGateway = null;
     if (args.includes('--analysis-provider')) {
@@ -713,7 +735,7 @@ async function run(argv, env, write) {
     const bundleServer = bundlePort === null ? null : createBundleServer({ store, secret: randomBytes(32), hostSuffix: bundleHostSuffix, appOrigin: origin });
     if (bundleServer) await new Promise(resolve => bundleServer.listen(bundlePort, host, resolve));
     const server = createServerFor({ store, auth, integrations, questModel, analysisGateway, secure, origin, trustedProxy, tls, bundleServer, env, databasePath: file, auditLog,
-      disablePasswordLogin: args.includes('--disable-password-login') });
+      disablePasswordLogin: args.includes('--disable-password-login'), teams });
     await new Promise(resolve => server.listen(port, host, resolve));
     stopOnSignal(server, store, { timers: [effortTimer].filter(Boolean), stops: [() => reanalysisSchedule?.stop()], bundleServer });
     write(`Serving ${origin}${tls ? ' over direct HTTPS' : ''}${trustedProxy ? ' behind one trusted loopback proxy' : ''}`);

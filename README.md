@@ -59,7 +59,7 @@ Early, and I'm building it in public. It isn't ready to drop into a big company 
 - No outside security test. No SOC 2. No test with a real screen reader user.
 - Not yet tested against a real Okta, Entra or Google login.
 - No automatic failover and no Postgres version. A person decides when to switch to the copy. [The plan for Postgres](docs/POSTGRES_PLAN.md) is written down, and the dependency question is settled: SQLite stays the dependency-free default, and Postgres would be an optional extra.
-- No Teams or Microsoft 365 integration yet. That's planned.
+- A Teams bot connector is built and tested against fakes of Microsoft's services, but no real tenant has run it yet ([setup](docs/TEAMS_SETUP.md)). No other Microsoft 365 integration.
 - Most of the tests use stand-in models, so the real-model testing is thin. Effort, the answers and the builder each had one first test with Claude Haiku 4.5 (above), and that's all. You plug in your own model, so check it on your own work.
 - **No real pilot with real employees.** That's the one that matters most, and it's what I'd like to do next.
 

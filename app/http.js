@@ -58,6 +58,8 @@ const ROUTE_WORDS = new Set(['api', 'items', 'new', 'events', 'send', 'fork', 'r
   'digest', 'mentoring', 'optin', 'requests', 'evidence', 'decision', 'checkin', 'people', 'quest', 'model', 'draft', 'preflight', 'login', 'logout', 'me', 'password',
   'stepup', 'invite', 'redeem', 'oidc', 'start', 'callback', 'integrations', 'inbound', 'assets', 'app.css', 'app.js', 'intelligence.js', 'mentoring.js', 'reflection.js',
   'handoff', 'healthz', 'readyz', 'metrics-lite', 'search', 'signin', 'contributions']);
+// Channel connector routes (channels/*.js), one line per channel so parallel channels merge cleanly.
+for (const word of ['channels', 'teams', 'messages']) ROUTE_WORDS.add(word);
 const routeOf = raw => {
   let path;
   try { path = new URL(raw, 'http://localhost').pathname; } catch { return '/'; }
@@ -263,7 +265,7 @@ const validEvent = input => {
 
 const postBinding = req => ({ post_id: req.headers['x-post-id'], post_version: req.headers['x-post-version'] });
 
-export function createHandler({ auth, store, integrations, questModel = null, analysisAskModel = null, analysisGateway = null, secure = true, origin = 'https://localhost', clock = Date.now, log = () => {}, auditLog = null, trustedProxy = false, canRead: readPolicy = defaultCanRead, bundleServer = null, metricsToken = null, databaseSize = () => 0, readiness = null, disablePasswordLogin = false, legacyPosts = false }) {
+export function createHandler({ auth, store, integrations, questModel = null, analysisAskModel = null, analysisGateway = null, secure = true, origin = 'https://localhost', clock = Date.now, log = () => {}, auditLog = null, trustedProxy = false, canRead: readPolicy = defaultCanRead, bundleServer = null, metricsToken = null, databaseSize = () => 0, readiness = null, disablePasswordLogin = false, legacyPosts = false, teams = null }) {
   if (bundleServer && (!bundleServer.hostSuffix || typeof bundleServer.bundleUrl !== 'function')) throw new Error('invalid bundle server configuration');
   integrations ||= new Integrations(store, { origin });
   const mentoring = new Mentoring(store, { clock });
@@ -330,6 +332,16 @@ export function createHandler({ auth, store, integrations, questModel = null, an
         // Inbound intake keeps its own answer for an oversized body (400), so the generic 413 mapping does not reach it.
         const raw = await bytes(req, 16 * 1024).catch(() => { throw invalid('inbound body over limit'); });
         return json(res, 201, await integrations.receive(inbound[1], req.headers['x-sss-timestamp'], req.headers['x-sss-signature'], raw, req.headers));
+      }
+      // Microsoft Teams (channels/teams-bot.js). Microsoft calls this, not a browser: no session, no CSRF token. Every activity
+      // must carry a Bot Framework JWT, and the connector refuses anything that fails it before any state is touched.
+      if (req.method === 'POST' && url.pathname === '/api/channels/teams/messages') {
+        if (!teams) return json(res, 404, { error: 'not found' });
+        if (!/^application\/json(\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type'] || '')) return json(res, 415, { error: 'request refused' });
+        const raw = await bytes(req, 256 * 1024);
+        const answer = await teams.receive({ authorization: req.headers.authorization, raw });
+        if (answer.status >= 400 || answer.replyError) emit({ event: 'teams', rid: context.rid, outcome: answer.replyError ? 'reply_failed' : 'refused', status: answer.status, reason: answer.reason });
+        return json(res, answer.status, answer.body);
       }
       if (req.method === 'GET' && url.pathname === '/assets/app.js')
         return staticFile(res, 'app.js', 'application/javascript; charset=utf-8');

@@ -14,7 +14,7 @@ See / Spec / Send is a web application for turning a problem somebody actually f
 
 The recorded server walkthrough plays the sequence out with made-up names. Nick authors the spec. Jose approves it. Both then try to say the result helped. The server refuses each vote. A fabricated `done` event also gets refused. In this walkthrough, two eligible votes bring the item to HELPS. The walkthrough records the HTTP results and the state after each attempt. The sequence comes from a documented script and a test that fails if the refusals stop happening. [Watch it refuse](https://github.com/stevenammer/see-spec-send/blob/7e4aa76e90bcfc9d2725fa84285f374b09a2e37d/docs/WATCH_IT_REFUSE.md)
 
-It is the sort of rule that sounds friendly in a slide deck and gets mysteriously elastic around budget review. Here, the refusal lives in the state machine. The application is trying to settle an old workplace argument with a fairly hard answer. The builder gets to build. The approver gets to approve. Neither gets to grade their own homework.
+It is the sort of rule that sounds friendly in a slide deck and gets mysteriously elastic around budget review. Here, the refusal lives in the state machine. The application is trying to settle an old workplace argument with a fairly hard answer. A try can be built or delivered by hand. The approver sets the voting threshold, and the operator controls who has an account. The machine enforces the vote rule within those choices.
 
 That wager leaves a hard question for the people using the software. Will real workers use the system, return after the trial, and say what actually happened when their answer complicates somebody's plan? The repository says no real employee pilot has occurred. Keep that sentence in view. It's where the story is still waiting for its main character.
 
@@ -59,6 +59,12 @@ Give the people with the problem a path to describe it. Separate defining the te
 Plenty of problems need a setting flipped, a process repaired, or a manager who will return an email before building a new civic religion around it. The project even makes room for that possibility at the SEE stage.
 
 The field report ends where the repository itself ends. This is a serious public prototype with documented rules, tests you can inspect, and a real-world pilot still ahead. Its strongest contribution may be the word HELPS. It turns a vague finish line into a question that must be answered by somebody other than the person holding the launch button.
+
+## Why the forum came first
+
+The November decision log explicitly reverses a chat-first plan. The forum would carry the complete process first so the group could prove one set of rules end to end. A connector could then collect a workplace problem without inventing its own authority to decide what happens to it. That's a useful difference if you'd like an idea reported from a chat app to get the same treatment as one reported from the web.
+
+The same ledger keeps a decision in one immutable record and puts later information in a dated update. A disagreement can fork the work under stated conditions, and the fork asks for its own approval and budget. The design gives you a way to disagree without quietly editing what everyone agreed to last Tuesday. The Nov 29 rerun passed all five cases across the recorded refusal walkthrough and the bounded rule tests. The published state and transition counts remain the repository’s reported figures. The status and pilot guide carry the open question about how real teams would use it. [Decision history](https://github.com/stevenammer/see-spec-send/blob/7e4aa76e90bcfc9d2725fa84285f374b09a2e37d/docs/DECISIONS.md)
 
 ### Receipts
 

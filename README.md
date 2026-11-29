@@ -1,5 +1,7 @@
 # See / Spec / Send
 
+Read the [project field guide](FIELD_GUIDE.md) for the build story, the failures, and the source receipts.
+
 **A free, open-source way for the people at a company to get the annoying problems everyone already knows about actually fixed, with AI doing the building and the people who do the work deciding whether it helped.**
 
 [![CI](https://github.com/stevenammer/see-spec-send/actions/workflows/ci.yml/badge.svg)](https://github.com/stevenammer/see-spec-send/actions/workflows/ci.yml) [![CodeQL](https://github.com/stevenammer/see-spec-send/actions/workflows/codeql.yml/badge.svg)](https://github.com/stevenammer/see-spec-send/actions/workflows/codeql.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/stevenammer/see-spec-send/badge)](https://scorecard.dev/viewer/?uri=github.com/stevenammer/see-spec-send) [![Security policy](https://img.shields.io/badge/security-policy-blue)](SECURITY.md)

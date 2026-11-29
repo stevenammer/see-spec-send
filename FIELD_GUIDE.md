@@ -1,0 +1,68 @@
+# See / Spec / Send
+
+## A field guide to letting the people with the problem judge the fix
+
+*AI-assisted editorial draft for Steven Ammer's public GitHub field-guide collection. Reporting cutoff is public commit [`7e4aa76`](https://github.com/stevenammer/see-spec-send/tree/7e4aa76e90bcfc9d2725fa84285f374b09a2e37d). This is an editorial account built from public source and documentation. It contains no employee pilot result, because the project hasn't had one.*
+
+## 1. The button that didn't exist
+
+The recorded server walkthrough has a small workplace problem and the ordinary human desire to declare victory five minutes before victory has arrived. It also has no Done button.
+
+That last detail is the whole animal.
+
+See / Spec / Send is a web application for turning a problem somebody actually feels into a bounded attempt to fix it. The sequence is plain. Someone posts a SEE. The group turns it into a SPEC. A leader approves a SEND with a limit. A small trial runs. The people doing the work decide whether it helped.
+
+The recorded server walkthrough plays the sequence out with made-up names. Nick authors the spec. Jose approves it. Both then try to say the result helped. The server refuses each vote. A fabricated `done` event also gets refused. In this walkthrough, two eligible votes bring the item to HELPS. The walkthrough records the HTTP results and the state after each attempt. The sequence comes from a documented script and a test that fails if the refusals stop happening. [Watch it refuse](https://github.com/stevenammer/see-spec-send/blob/7e4aa76e90bcfc9d2725fa84285f374b09a2e37d/docs/WATCH_IT_REFUSE.md)
+
+It is the sort of rule that sounds friendly in a slide deck and gets mysteriously elastic around budget review. Here, the refusal lives in the state machine. The application is trying to settle an old workplace argument with a fairly hard answer. The builder gets to build. The approver gets to approve. Neither gets to grade their own homework.
+
+That wager leaves a hard question for the people using the software. Will real workers use the system, return after the trial, and say what actually happened when their answer complicates somebody's plan? The repository says no real employee pilot has occurred. Keep that sentence in view. It's where the story is still waiting for its main character.
+
+## 2. Three verbs, several locked doors
+
+Start with the workflow. A SEE records the problem and what has already been checked. A SPEC records requirements and the sign that would count as help. A SEND asks for a small, approved try. The system keeps frozen stages, decision outcomes, forks, stewardship, closeout reports, a ledger, and sourced estimates in a local SQLite-backed application. [Status table](https://github.com/stevenammer/see-spec-send/blob/7e4aa76e90bcfc9d2725fa84285f374b09a2e37d/docs/STATUS.md)
+
+AI has a deliberately smaller job. Effort can draft and explain. A builder can make a small web tool inside a locked container. The gateway owns the model credentials, meters calls, and enforces a spending cap. The agent in the container doesn't get the key. Models can be useful at many things. Granting them the right to approve spending or certify success has never been among their better hobbies.
+
+The rules are more important than the plumbing, so the repository tests them as rules. Its bounded exhaustive check sends the real machine through every event ordering for a small cast up to eight events deep. The published report describes roughly 480,000 states and 15 million attempted transitions. It checks that authors, approvers, stewards, and builders can't count toward HELPS. It checks that nobody can manufacture completion, that spending stays under the cap, and that terminal states stay terminal. The project also runs broken variants of the machine to make sure the checker catches missing eligibility, open approval, and missing caps. [Rule check](https://github.com/stevenammer/see-spec-send/blob/7e4aa76e90bcfc9d2725fa84285f374b09a2e37d/docs/RULE_CHECK.md)
+
+The result covers the modeled cast and event depth. A longer sequence or a larger cast can still contain a surprise, because software remains an endlessly inventive way to learn that the universe has more edge cases than anyone invited to the meeting.
+
+## 3. The failure report is part of the product
+
+The most useful section of this project may be its willingness to leave the dents visible.
+
+The public builder evaluation tested a locked OpenCode builder on synthetic workplace tools. A real Chrome judge exercised the resulting pages. In the first documented batch, Claude Haiku 4.5 shipped 11 of 12 valid builds for about five cents per build. Claude Sonnet 4.5 shipped 8 of 10 valid runs at about sixteen cents. Those are reported measurements from a tiny synthetic evaluation. [Builder evaluation](https://github.com/stevenammer/see-spec-send/blob/7e4aa76e90bcfc9d2725fa84285f374b09a2e37d/docs/BUILDER_EVAL.md)
+
+The evaluation found practical failures. A swap board could return in the wrong order after reload. An early prompt failed to explain the host allowlist. A judge had its own bad expectation and had to be repaired. AWS access errors prevented some Sonnet runs. A board that changes its order after reload is already the damned emergency. You put the order where you wanted it. The demo has decided to hold an election.
+
+The model-lane evaluation tells a similar story. A 1,024-token response limit cut thorough answers off and sent the feature back to sources-only output. Raising the ceiling to 4,096 restored valid Claude Haiku answers in the small test set. The documented cause was the limit. [Model evaluation](https://github.com/stevenammer/see-spec-send/blob/7e4aa76e90bcfc9d2725fa84285f374b09a2e37d/docs/MODEL_EVAL.md)
+
+The project also says where the confidence ends. Most model tests use stand-ins. The real-model runs use synthetic data. There's no external security review, SOC 2 report, real screen-reader-user study, production Okta or Entra run, automatic failover, or real Teams tenant result. The connector evidence covers code behavior and fixture tests. Team use in an ordinary grim Tuesday at 4:47 PM remains unmeasured.
+
+## 4. Evidence has different jobs
+
+See / Spec / Send uses several kinds of proof, and blending them would make the story prettier and less true.
+
+Source code and named tests establish that a behavior is implemented and covered in this repository. The demo walkthrough establishes that a scripted server run produced the recorded refusals. Model evaluations establish that particular models produced particular outcomes on small fabricated tasks under stated conditions. CI badges and local test instructions give a reader a route to rerun checks. None of these establishes that an organization got better at work.
+
+That last category is adoption. It needs a pilot with real people, real work, clear consent, a suitable security review, and a way for people to say the thing didn't help. The project has a pilot guide and a status table. It doesn't yet have the outcome that guide is designed to observe. [Pilot guide](https://github.com/stevenammer/see-spec-send/blob/7e4aa76e90bcfc9d2725fa84285f374b09a2e37d/docs/PILOT_GUIDE.md)
+
+The architecture seems built to survive that future evidence. It allows a proposal to be declined, suspended, forked, or shelved. It preserves reasons. The public README says a leader sets the threshold and an administrator controls accounts, which means the system's social integrity still depends on its operators. That's honest engineering. A rule can stop an event. It can't stop an executive from appointing a committee of cousins to vote on it.
+
+## 5. Send this idea into a real room
+
+The reusable idea is simple enough to carry into almost any AI workflow.
+
+Give the people with the problem a path to describe it. Separate defining the test from approving the spend. Bound the experiment. Keep the machine from certifying its own work. Let other people who live with the result say whether it helped. Save the refusal as carefully as the success.
+
+Plenty of problems need a setting flipped, a process repaired, or a manager who will return an email before building a new civic religion around it. The project even makes room for that possibility at the SEE stage.
+
+The field report ends where the repository itself ends. This is a serious public prototype with documented rules, tests you can inspect, and a real-world pilot still ahead. Its strongest contribution may be the word HELPS. It turns a vague finish line into a question that must be answered by somebody other than the person holding the launch button.
+
+### Receipts
+
+- [README at the reporting cutoff](https://github.com/stevenammer/see-spec-send/blob/7e4aa76e90bcfc9d2725fa84285f374b09a2e37d/README.md)
+- [Workflow status and limits](https://github.com/stevenammer/see-spec-send/blob/7e4aa76e90bcfc9d2725fa84285f374b09a2e37d/docs/STATUS.md)
+- [Recorded refusal walkthrough](https://github.com/stevenammer/see-spec-send/blob/7e4aa76e90bcfc9d2725fa84285f374b09a2e37d/docs/WATCH_IT_REFUSE.md)
+- [Bounded rule-check method](https://github.com/stevenammer/see-spec-send/blob/7e4aa76e90bcfc9d2725fa84285f374b09a2e37d/docs/RULE_CHECK.md)

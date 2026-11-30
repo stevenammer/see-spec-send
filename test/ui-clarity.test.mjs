@@ -25,6 +25,18 @@ function world(stage) {
 }
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 
+test('the item heading and browser title use the latest SEE while preserving its history', () => {
+  const { store } = world('see');
+  append(store, { type: 'revised', actor: 'nick', base_hash: store.read('i').context.seeHash, text: 'First revision' }, 2);
+  append(store, { type: 'revised', actor: 'nick', base_hash: store.read('i').context.seeHash, text: 'Current & clearer problem' }, 3);
+  const page = itemPage({ id: 'i', ...store.read('i') }, store.events('i'), 'nick', false);
+  assert.match(page, /<title>Current &amp; clearer problem<\/title>/);
+  assert.match(page, /<h1 class="item-title">Current &amp; clearer problem<\/h1>/);
+  assert.match(page, /SEE v1: We copy every refund into a spreadsheet by hand\./);
+  assert.match(page, /SEE v2: First revision/);
+  assert.match(page, /SEE v3: Current &amp; clearer problem/);
+});
+
 test('a stranger on the sign-in page is told what this is, and sees no links that lead nowhere', () => {
   const page = signInPage();
   assert.match(text(page), /way for a team to fix the problems everyone already knows about/);
@@ -192,9 +204,10 @@ test('a spec page with no spec yet still has a page heading, and date boxes show
   assert.match(css, /input\[type=datetime-local\]:focus-within/);
 });
 
-test('the leader\'s other-decision form shows two fields first and folds the rest away, in plain words', () => {
+test('the leader decision form explains which outcome details are required', () => {
   const source = readFileSync(new URL('../app/pages.js', import.meta.url), 'utf8');
-  assert.match(source, /<details><summary>More detail about this decision \(all optional\)<\/summary><fieldset><legend>Outcome details<\/legend>/);
+  assert.match(source, /<fieldset><legend>Details for the selected outcome<\/legend>/);
+  assert.match(source, /Decline has no required details/);
   assert.match(source, /A short label for this decision/);
   assert.doesNotMatch(source, /Reason code<input|Policy class reference|Approval leash/);
 });

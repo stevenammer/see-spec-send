@@ -10,7 +10,7 @@ import { emptyScope, validScope, withinScope } from './scope.js';
 import { initializeMemory, syncMemory, rebuildMemory, verifyMemory, searchMemory, contributionMemory } from './memory.js';
 import { initializeMentoring } from './mentoring.js';
 import { reconciliation, stewardInactivity, transferEligibility, parseAt, legacyInactive } from './reconcile.js';
-import { buildCloseout } from './closeout.js';
+import { buildStoredCloseout } from './closeout.js';
 import { normalizeLedger, rebuildLedger, validLedger } from '../knowledge/ledger.js';
 import { normalizeEstimates, validEstimates } from '../knowledge/estimate.js';
 import { KnowledgeLog } from '../knowledge/chain.js';
@@ -967,11 +967,14 @@ export class Store {
           if (job.state !== 'done' || typeof job.artifact_hash !== 'string') return { item, ok: false, reason: 'closeout-state' };
           const post = posts.find(value => value.post_id === job.post_id && value.snapshot_hash === job.snapshot_hash);
           const closing = this.eventRows(item).find(row => row.hash === job.snapshot_hash);
-          const events = this.eventRows(item).map(row => ({ ...this.eventFromRow(row), seq: row.seq,
-            erased: this.db.prepare('SELECT erased FROM bodies WHERE hash=?').get(row.body_hash)?.erased === 1 }));
+          const storedReport = this.artifact(item, job.artifact_hash);
           let expectedReport;
-          try { expectedReport = post && closing && buildCloseout(events, post, { hash: job.snapshot_hash, body_hash: closing.body_hash }); } catch {}
-          if (!expectedReport || this.artifact(item, job.artifact_hash) !== JSON.stringify(expectedReport)) return { item, ok: false, reason: 'closeout-report' };
+          try {
+            const { version } = JSON.parse(storedReport);
+            if (post && closing && (version === 1 || version === 2))
+              expectedReport = buildStoredCloseout(this, post, { hash: job.snapshot_hash, body_hash: closing.body_hash }, version);
+          } catch {}
+          if (!expectedReport || storedReport !== JSON.stringify(expectedReport)) return { item, ok: false, reason: 'closeout-report' };
         }
       }
       return { item, ok: true };

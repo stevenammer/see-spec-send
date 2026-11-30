@@ -115,3 +115,42 @@ test('F3 browser omits blank optional decision evidence and sends research refre
   const sent = await submit({ send: 'true' }, { spec_hash: 'spec', estimate: '  One hour, estimated by OP.  ' });
   assert.deepEqual(sent.at(-1).data, { spec_hash: 'spec', estimate: 'One hour, estimated by OP.' });
 });
+
+test('decision form identifies missing outcome details and submits complete outcomes', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { runInNewContext } = await import('node:vm');
+  async function attempt(disposition, metadata) {
+    let handler, message = '', focused = '', sent;
+    const fields = { disposition, reason_code: 'test', reason: 'A clear decision reason.', spec_hash: 'spec', packet_hash: 'packet', ...metadata };
+    const alert = { set textContent(value) { message = value; } };
+    const form = { dataset: { decision: 'true' }, matches: () => true, hasAttribute: () => false,
+      querySelectorAll: () => [], querySelector: () => alert,
+      elements: new Proxy({}, { get: (_target, key) => ({ focus: () => { focused = key; } }) }) };
+    const context = { FormData: class { constructor() { return Object.entries(fields); } },
+      document: { querySelector: () => null, addEventListener: (_name, callback) => { handler = callback; } },
+      location: { pathname: '/items/pages', reload() {} },
+      fetch: async (_path, options) => { if (options) sent = JSON.parse(options.body); return { ok: true, status: 200, json: async () => ({ csrf: 'fixture' }) }; } };
+    runInNewContext(readFileSync(new URL('../public/app.js', import.meta.url), 'utf8'), context);
+    await handler({ preventDefault() {}, target: form });
+    return { message, focused, sent };
+  }
+  for (const [outcome, missing, details] of [
+    ['return_for_revision', 'needed', { needed: 'Fix evidence', next_reviewer: 'Lead' }],
+    ['defer', 'owner', { owner: 'Lead', trigger: 'Budget opens' }],
+    ['redirect', 'destination', { destination: 'Support', accepted: 'false', follow_up_owner: 'Lead' }],
+    ['resolve_without_build', 'alternative', { alternative: 'Use current tool', action_owner: 'Lead' }],
+    ['prohibited', 'policy_class', { policy_class: 'Policy 1' }],
+  ]) {
+    const incomplete = await attempt(outcome, {});
+    assert.equal(incomplete.focused, missing);
+    assert.match(incomplete.message, /Complete/);
+    assert.equal(incomplete.sent, undefined);
+    const complete = await attempt(outcome, details);
+    assert.equal(complete.sent.disposition, outcome);
+    assert.deepEqual(complete.sent.metadata, Object.fromEntries(Object.entries(details).map(([key, value]) => [key, key === 'accepted' ? false : value])));
+  }
+  const deferred = await attempt('defer', { owner: 'Lead' });
+  assert.equal(deferred.focused, 'review_by');
+  assert.match(deferred.message, /review date or reconsideration trigger/);
+  assert.deepEqual((await attempt('decline', {})).sent.metadata, {});
+});

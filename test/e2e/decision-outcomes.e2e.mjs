@@ -48,9 +48,12 @@ async function main() {
     await op.waitForFunction(() => !document.querySelector('form[data-send]'));
     await leader.goto(itemUrl); await leader.getByRole('heading', { name: 'Decision packet' }).waitFor();
     const form = leader.locator('form[data-decision]');
-    await form.locator('summary').click();
+    await form.getByRole('group', { name: 'Details for the selected outcome' }).waitFor();
     await form.locator('[name=disposition]').selectOption('defer'); await form.locator('[name=reason_code]').fill('dependency_outstanding');
     await form.locator('[name=reason]').fill('Wait for the service owner to confirm readiness.');
+    await form.getByRole('button', { name: 'Record decision' }).click();
+    await form.getByText('Complete Accountable owner for this outcome.').waitFor();
+    assert.equal(await leader.evaluate(() => document.activeElement.name), 'owner');
     await form.locator('[name=owner]').fill('service-owner'); await form.locator('[name=review_by]').fill('2026-12-01');
     await form.getByRole('button', { name: 'Record decision' }).click();
     await leader.getByRole('heading', { name: 'Decision record' }).waitFor();

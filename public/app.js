@@ -230,6 +230,18 @@ document.addEventListener('submit', async event => {
         redirect: ['destination', 'accepted', 'follow_up_owner'], resolve_without_build: ['alternative', 'action_owner'],
         decline: ['reconsider_if'], prohibited: ['policy_class'],
       }[disposition];
+      const required = {
+        return_for_revision: [['needed', 'Decision changing information needed'], ['next_reviewer', 'Next reviewer']],
+        defer: [['owner', 'Accountable owner']],
+        redirect: [['destination', 'Destination role or team'], ['accepted', 'Destination accepted'], ['follow_up_owner', 'Follow-up owner']],
+        resolve_without_build: [['alternative', 'Non-build alternative'], ['action_owner', 'Action owner']],
+        decline: [], prohibited: [['policy_class', 'Policy reference']],
+      }[disposition];
+      const missing = required.find(([key]) => !input[key]?.trim());
+      if (missing) { form.elements[missing[0]].focus(); throw new Error(`Complete ${missing[1]} for this outcome.`); }
+      if (disposition === 'defer' && !input.review_by?.trim() && !input.trigger?.trim()) {
+        form.elements.review_by.focus(); throw new Error('Complete a review date or reconsideration trigger for this outcome.');
+      }
       const metadata = Object.fromEntries(fields.filter(key => input[key]?.trim())
         .map(key => [key, key === 'accepted' ? input[key] === 'true' : input[key].trim()]));
       await post(`/api/items/${id}/events`, { type: 'decided', disposition, reason_code: input.reason_code,

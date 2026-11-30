@@ -280,6 +280,8 @@ const mutants = [
   ["audit: hand delivery refuses an expired approval", "app/http.js", "if (state.context.leash?.expiresAt && clock() >= Date.parse(state.context.leash.expiresAt)) throw refused('approval expired');", "", T(['audit-findings'])],
   ["audit: hand delivery refuses while the system is stopped", "app/http.js", "if (killed(store)) throw refused('system stopped');", "", T(['audit-findings'])],
   ["audit: a named invite only makes its own account", "app/auth.js", "if (invite.for_id !== null && invite.for_id !== undefined && invite.for_id !== id) throw invalid('invite unavailable');", "", T(['audit-findings'])],
+  ['handoff: a reassigned steward can reopen the spec', 'core/machine.js', '&& !canReopenTransferredSpec(context)', '&& true', T(['steward-transfer'])],
+  ['handoff: a reopened spec gets a new stage', 'core/machine.js', "context.activePost.kind === 'spec' ? context.activePost.id : `spec:${event.body_hash}`", 'context.activePost.id', T(['steward-transfer'])],
   ['visitor: required decision details remain visible', 'app/pages.js', '<fieldset><legend>Details for the selected outcome</legend>', '<fieldset hidden><legend>Details for the selected outcome</legend>', T(['ui-clarity'])],
   ["visitor: item heading uses the latest SEE", "app/pages.js", "events.filter(event => event.type === 'revised').at(-1)?.text || firstEvent?.original", "firstEvent?.original", T(['ui-clarity'])],
   ["visitor: confirmed try remains playable", "app/pages.js", "item.state === 'TRYING' || (item.state === 'HELPS' && context.artifact && !context.superseded)", "item.state === 'TRYING'", T(['web-pages'])],

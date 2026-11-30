@@ -109,6 +109,11 @@ const validCredits = value => value === undefined || (array(value) && value.ever
   && typeof credit.comment === 'string' && ['quoted', 'paraphrased'].includes(credit.mode)));
 const validWords = value => value === undefined || (array(value) && value.every(nonempty));
 
+// A handoff in an active Send or Try resets the phase but keeps the old
+// stage until the new steward saves an editable Spec.
+export const canReopenTransferredSpec = context => context.rules === 3 && context.phase === 'SPECCED'
+  && ['send', 'artifact'].includes(context.activePost?.kind);
+
 // Authority is separate so event data cannot grant it.
 export function step(state, event, who) {
   const context = typeof state === 'string' ? { ...initial(), phase: state } : state;
@@ -122,7 +127,8 @@ export function step(state, event, who) {
       && (!context.activePost || event.post_id !== context.activePost.id || event.post_version !== context.activePost.version)) return fail('frozen or superseded post');
   if (context.rules === 3 && event.type === 'commented' && event.anchor_kind !== context.activePost?.kind) return fail('frozen or superseded post');
   if (context.rules === 3 && event.type === 'revised' && context.activePost?.kind !== 'see') return fail('frozen or superseded post');
-  if (context.rules === 3 && event.type === 'specced' && !['see', 'spec'].includes(context.activePost?.kind)) return fail('frozen or superseded post');
+  if (context.rules === 3 && event.type === 'specced' && !['see', 'spec'].includes(context.activePost?.kind)
+      && !canReopenTransferredSpec(context)) return fail('frozen or superseded post');
   if (event.type === 'commented' && person(who) && commentAnchor(context, event)) return result(context);
   if (event.type === 'commented' && who?.kind === 'agent' && event.actor === 'effort'
       && nonempty(event.comment) && event.comment.length <= 4000 && event.kind === 'agent'
@@ -206,7 +212,7 @@ export function step(state, event, who) {
     const next = { ...context, phase: 'SPECCED', specAuthor: event.actor, specHash: event.body_hash || event.spec_hash,
       ...(context.rules >= 2 ? { specSeeHash: event.see_hash, specVersion: (context.specVersion || 0) + 1 } : {}),
       sent: null, artifact: null, helpers: [], superseded: false, supersededArtifact: null,
-      ...(context.rules === 3 ? { activePost: { id: context.activePost.kind === 'see' ? `spec:${event.body_hash}` : context.activePost.id, kind: 'spec', version: event.body_hash } } : {}),
+      ...(context.rules === 3 ? { activePost: { id: context.activePost.kind === 'spec' ? context.activePost.id : `spec:${event.body_hash}`, kind: 'spec', version: event.body_hash } } : {}),
       ineligibleHelpers: addIneligible(context, event.actor) };
     return result(next, stopsBuild(context, 'SPECCED', event.type));
   }

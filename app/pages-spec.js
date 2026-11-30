@@ -1,5 +1,6 @@
 import { renderEffortStatus } from './pages-effort.js';
 import { lineDiff } from '../core/diff.js';
+import { canReopenTransferredSpec } from '../core/machine.js';
 import { renderThread } from './pages-thread.js';
 import { forkForm, scopeFields, renderEffortAllowance } from './pages.js';
 
@@ -13,6 +14,7 @@ export function specPage(item, events, person, leader = false) {
   if (!current) return shell('Spec', '<p class="backlink"><a href="/">Back to the work</a></p><h1>Spec</h1><p>No spec has been written yet.</p>', { leader });
   const active = context.rules !== 3 || context.activePost?.kind === 'spec';
   const own = active && context.steward === person;
+  const reopening = canReopenTransferredSpec(context) && context.steward === person;
   const fields = key => escape((current[key] || []).join('\n'));
   const ledger = current.ledger || [];
   const ledgerControls = ledger.length ? `<input type="hidden" name="ledger_json" value="${escape(JSON.stringify(ledger))}">${ledger.map(entry => {
@@ -21,7 +23,7 @@ export function specPage(item, events, person, leader = false) {
     return `<label>${escape(entry.text)} status<select name="ledger_status_${escape(entry.id)}">${choices.map(status => `<option value="${status}"${entry.status === status ? ' selected' : ''}>${status}</option>`).join('')}</select></label>${claims.length ? `<label>Linked comment<select name="ledger_ref_${escape(entry.id)}"><option value="">Keep current links</option>${claims.map(comment => `<option value="${escape(comment.body_hash)}">${escape(comment.actor)}: ${escape(comment.comment.slice(0, 100))}</option>`).join('')}</select></label>` : ''}`;
   }).join('')}` : '';
   const estimateFields = `<fieldset><legend>Add estimate (optional)</legend><label>Dimension<select name="estimate_dimension"><option value="">None</option><option value="build_spend">Build spend</option><option value="people_time">People time</option><option value="recurring_cost">Recurring cost</option><option value="calendar_time">Calendar time</option></select></label><label>Low<input name="estimate_low" type="number" min="0" step="any"></label><label>High<input name="estimate_high" type="number" min="0" step="any"></label><label>Unit<input name="estimate_unit"></label><label>Based on<textarea name="estimate_basis"></textarea></label><label>Basis type<select name="estimate_basis_kind"><option value="author_judgment">Author judgment</option><option value="gateway_policy">Gateway policy</option><option value="prior_item">Prior item</option><option value="document">Document</option></select></label><label>What's unknown<textarea name="estimate_unknowns"></textarea></label><label>Cheaper alternative<textarea name="estimate_alternatives"></textarea></label></fieldset>`;
-  const update = own && !['HELPS', 'SHELVED'].includes(item.state) ? `<form data-event="specced"><h2>Update the spec</h2><input type="hidden" name="see_hash" value="${escape(context.seeHash)}"><label>Must do<textarea name="must" required>${fields('must')}</textarea></label><label>How we'll know<textarea name="how_we_know" required>${fields('how_we_know')}</textarea></label><label>Out of scope<textarea name="out_of_scope">${fields('out_of_scope')}</textarea></label><label>Assumptions, one per line<textarea name="assumptions">${fields('assumptions')}</textarea></label><label>Open questions, one per line<textarea name="open_questions">${fields('open_questions')}</textarea></label>${ledgerControls}${estimateFields}${scopeFields(current.scope)}<button>Save Spec update</button></form>` : '';
+  const update = (own || reopening) && !['HELPS', 'SHELVED'].includes(item.state) ? `<form data-event="specced"><h2>Update the spec</h2><input type="hidden" name="see_hash" value="${escape(context.seeHash)}"><label>Must do<textarea name="must" required>${fields('must')}</textarea></label><label>How we'll know<textarea name="how_we_know" required>${fields('how_we_know')}</textarea></label><label>Out of scope<textarea name="out_of_scope">${fields('out_of_scope')}</textarea></label><label>Assumptions, one per line<textarea name="assumptions">${fields('assumptions')}</textarea></label><label>Open questions, one per line<textarea name="open_questions">${fields('open_questions')}</textarea></label>${ledgerControls}${estimateFields}${scopeFields(current.scope)}<button>Save Spec update</button></form>` : '';
   // Keep each existing list entry and the source text intact, including blank lines.
   const source = own && item.state === 'SPECCED' ? item.sourceComment : null;
   const baseline = Object.fromEntries(['must', 'how_we_know', 'out_of_scope', 'assumptions', 'open_questions'].filter(key => Object.hasOwn(current, key)).map(key => [key, current[key]]));
@@ -40,6 +42,7 @@ export function specPage(item, events, person, leader = false) {
   // One plain sentence about what to do next with this spec.
   const specNext = (() => {
     const mine = context.steward === person;
+    if (reopening) return '<div class="next" id="next-step" tabindex="-1"><p><strong>The steward changed.</strong> Save the spec to reopen it. Then you can send it for a fresh decision.</p></div>';
     if (item.state === 'SPECCED') return mine
       ? '<div class="next" id="next-step" tabindex="-1"><p><strong>Next:</strong> read it once more. When it says what you want, press SEND IT! below so a leader can decide whether to try it.</p></div>'
       : '<div class="next" id="next-step" tabindex="-1"><p><strong>This spec is not sent yet.</strong> Read it and say what you think in the discussion below.</p></div>';
@@ -57,10 +60,11 @@ export function specPage(item, events, person, leader = false) {
   const sentBack = item.state === 'SPECCED' && ((context.decided?.specHash === context.specHash && context.decided?.disposition === 'return_for_revision') ||
     events.some(event => event.type === 'returned' && event.spec_hash === context.specHash));
   const card = (summary, form) => form ? `<details class="action-card"><summary>${summary}</summary>${form}</details>` : '';
-  const cards = card('Update the spec', sentBack ? '' : update) + card('Fork', forkForm(events, context));
+  const showUpdate = sentBack || reopening;
+  const cards = card('Update the spec', showUpdate ? '' : update) + card('Fork', forkForm(events, context));
   const more = cards ? `<section class="more" aria-labelledby="more-actions"><h2 id="more-actions">More actions</h2>${cards}</section>` : '';
   return shell('Spec', `${context.rules === 3 && context.activePost ? `<span hidden data-active-post="${escape(context.activePost.id)}" data-post-version="${escape(context.activePost.version)}"></span>` : ''}<p class="backlink"><a href="/items/${encodeURIComponent(item.id)}">Back to the problem</a></p><h1>Spec v${escape(context.specVersion)}</h1>${specNext}` +
-    `${body}${adoption}${sentBack && update ? `<div class="step">${update}</div>` : ''}${send ? `<div class="step">${send}</div>` : ''}${renderEffortStatus((item.effort || []).filter(job => job.kind === 'spec_draft' && (context.rules !== 3 || job.post_id === item.specPostId)))}${thread}${ledgerPanel}${scopeSummary}${researchView}` +
+    `${body}${adoption}${showUpdate && update ? `<div class="step">${update}</div>` : ''}${send ? `<div class="step">${send}</div>` : ''}${renderEffortStatus((item.effort || []).filter(job => job.kind === 'spec_draft' && (context.rules !== 3 || job.post_id === item.specPostId)))}${thread}${ledgerPanel}${scopeSummary}${researchView}` +
     `<h2>Versions</h2><ol>${versions}</ol>${more}<details><summary>AI usage and limits for this item</summary>${renderEffortAllowance(item.effortAllowance)}</details>`, { leader });
 
 }

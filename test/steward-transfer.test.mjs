@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import { Store } from '../core/store.js';
 import { Auth } from '../app/auth.js';
 import { createHandler } from '../app/http.js';
+import { specPage } from '../app/pages-spec.js';
 
 const DAY = 86_400_000;
 class Response {
@@ -79,26 +80,62 @@ test('eligible request is visible but only a leader transfers and preserves orig
   assert.ok(after.authors.includes('op')); assert.notEqual(before.steward, after.steward);
 });
 
-test('transfer invalidates active approval instead of inheriting it', t => {
-  const store = new Store(); t.after(() => store.close());
-  for (const id of ['op', 'alex']) store.registerPerson(id); store.registerPerson('leader', { leader: true });
-  const at = n => `2026-11-${String(n).padStart(2, '0')}T12:00:00.000Z`;
-  const put = (event, n) => store.append('item', { ...event, at: at(n) }, { idem: `transfer:${n}` });
-  put({ type: 'posted', actor: 'op', original: 'Keep the caller context.', rules: 3 }, 1);
-  let active = store.read('item').context.activePost;
-  put({ type: 'specced', actor: 'op', see_hash: active.version, must: ['Keep context'], how_we_know: ['Read it'], out_of_scope: [], post_id: active.id, post_version: active.version }, 2);
-  active = store.read('item').context.activePost;
-  const packet = store.putArtifact('item', JSON.stringify({ specHash: active.version }));
-  put({ type: 'sent', actor: 'op', spec_hash: active.version, packet_hash: packet, post_id: active.id, post_version: active.version }, 3);
-  active = store.read('item').context.activePost;
-  put({ type: 'approved', actor: 'leader', spec_hash: store.read('item').context.specHash, packet_hash: packet, reason: 'A bounded and reviewed continuation is ready.', cap_usd: 1, quorum: 1, post_id: active.id, post_version: active.version }, 4);
-  const approved = store.read('item').context; assert.equal(approved.phase, 'SENDING');
-  active = approved.activePost;
-  put({ type: 'steward_changed', actor: 'leader', steward: 'alex', reason: 'The active-stage steward has been inactive for fourteen days.', post_id: active.id, post_version: active.version }, 18);
-  const transferred = store.read('item').context;
-  assert.equal(transferred.phase, 'SPECCED'); assert.equal(transferred.capMicros, null); assert.equal(transferred.sent, null);
-  assert.equal(transferred.approval, approved.approval + 1, 'approval fence changes so old authorization cannot be reused');
-});
+for (const phase of ['SUBMITTED', 'SENDING', 'TRYING']) {
+  test(`transfer from ${phase} lets the new steward reopen the spec and get a fresh decision`, t => {
+    const store = new Store(); t.after(() => store.close());
+    for (const id of ['op', 'alex']) store.registerPerson(id); store.registerPerson('leader', { leader: true });
+    const at = n => `2026-11-${String(n).padStart(2, '0')}T12:00:00.000Z`;
+    const put = (event, n) => store.append('item', { ...event, at: at(n) }, { idem: `transfer:${n}` });
+    put({ type: 'posted', actor: 'op', original: 'Keep the caller context.', rules: 3 }, 1);
+    let active = store.read('item').context.activePost;
+    put({ type: 'specced', actor: 'op', see_hash: active.version, must: ['Keep context'], how_we_know: ['Read it'], out_of_scope: [], post_id: active.id, post_version: active.version }, 2);
+    active = store.read('item').context.activePost;
+    const packet = store.putArtifact('item', JSON.stringify({ specHash: active.version }));
+    put({ type: 'sent', actor: 'op', spec_hash: active.version, packet_hash: packet, post_id: active.id, post_version: active.version }, 3);
+    active = store.read('item').context.activePost;
+    if (phase !== 'SUBMITTED') {
+      put({ type: 'approved', actor: 'leader', spec_hash: store.read('item').context.specHash, packet_hash: packet, reason: 'A bounded and reviewed continuation is ready.', cap_usd: 1, quorum: 1, post_id: active.id, post_version: active.version }, 4);
+    }
+    if (phase === 'TRYING') {
+      const { approval, specHash } = store.read('item').context;
+      store.registerToken('run-token', { kind: 'run', item: 'item' });
+      store.registerToken('gate-token', { kind: 'gateway', item: 'item' });
+      store.db.prepare('INSERT INTO runs(id,item,approval,iteration,spec_hash,run_actor,gateway_actor,status,delivered) VALUES(?,?,?,?,?,?,?,?,?)')
+        .run('r1', 'item', approval, 0, specHash, 'run-token', 'gate-token', 'active', 0);
+      const artifact = store.putArtifact('item', '<p>Try the updated caller script.</p>');
+      put({ type: 'tried', actor: 'run-token', approval, spec_hash: specHash, iteration: 0, artifact_hash: artifact, model_output: false }, 5);
+    }
+    const prior = store.read('item').context;
+    assert.equal(prior.phase, phase);
+    active = prior.activePost;
+    const transfer = put({ type: 'steward_changed', actor: 'leader', steward: 'alex', reason: 'The active-stage steward has been inactive for fourteen days.', post_id: active.id, post_version: active.version }, 19);
+    const transferred = store.read('item').context;
+    assert.equal(transferred.phase, 'SPECCED'); assert.equal(transferred.capMicros, null); assert.equal(transferred.sent, null);
+    assert.equal(transferred.approval, prior.approval + 1, 'approval fence changes so old authorization cannot be reused');
+    const oldPost = transferred.activePost;
+    const render = person => specPage({ id: 'item', ...store.read('item') }, store.events('item'), person);
+    assert.match(render('alex'), /Save the spec to reopen it/);
+    assert.match(render('alex'), /data-event="specced"/);
+    assert.doesNotMatch(render('op'), /data-event="specced"/);
+    assert.doesNotMatch(render('alex'), /data-send="true"/);
+    const revised = { type: 'specced', see_hash: transferred.seeHash, base_spec_hash: transferred.specHash,
+      must: ['Keep context after reassignment'], how_we_know: ['Read it'], out_of_scope: [], post_id: oldPost.id, post_version: oldPost.version };
+    assert.throws(() => put({ ...revised, actor: 'op' }, 20), /not allowed|invalid transition/);
+    put({ ...revised, actor: 'alex' }, 20);
+    active = store.read('item').context.activePost;
+    assert.equal(active.kind, 'spec');
+    assert.notEqual(active.id, oldPost.id);
+    const before = store.db.prepare('SELECT closed_seq, successor_post_id FROM stage_posts WHERE item=? AND post_id=?').get('item', oldPost.id);
+    assert.deepEqual({ ...before }, { closed_seq: transfer.seq, successor_post_id: active.id });
+    assert.match(render('alex'), /data-send="true"/);
+    const newPacket = store.putArtifact('item', JSON.stringify({ specHash: active.version }));
+    put({ type: 'sent', actor: 'alex', spec_hash: active.version, packet_hash: newPacket, post_id: active.id, post_version: active.version }, 21);
+    active = store.read('item').context.activePost;
+    put({ type: 'approved', actor: 'leader', spec_hash: store.read('item').context.specHash, packet_hash: newPacket, reason: 'A fresh review approves the reassigned work.', cap_usd: 1, quorum: 1, post_id: active.id, post_version: active.version }, 22);
+    assert.equal(store.read('item').context.approval, prior.approval + 2);
+    assert.equal(store.verify('item').ok, true);
+  });
+}
 
 test('stale and forged transfer requests are refused', async t => {
   const s = await setup(t); await s.alternative(); s.advance(14 * DAY);

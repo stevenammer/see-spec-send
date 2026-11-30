@@ -4,7 +4,7 @@ import { renderThread } from './pages-thread.js';
 import { lineDiff } from '../core/diff.js';
 import { EFFORT_LIMITS } from '../gateway/effort.js';
 import { parseSpecDraft, SPEC_DRAFT_PREFIX } from '../effort/spec.js';
-import { NOT_BUILT_LABEL } from '../core/machine.js';
+import { canReopenTransferredSpec, NOT_BUILT_LABEL } from '../core/machine.js';
 import { shell } from './layout.js';
 const escape = value =>
   String(value ?? '').replace(
@@ -360,6 +360,8 @@ export function itemPage(item, events, person, leader) {
     if (state === 'SEEN' || state === 'CHECKED') return isSteward
       ? '<p><strong>Next:</strong> let people talk it over in the thread below. When the problem is clear, <a href="#write-spec">write the spec</a>: what a fix has to do, and how you\'ll know it worked.</p>'
       : '<p><strong>Next:</strong> add what you know in the thread below. To ask Effort (the AI) a question, write @effort in your comment.</p>';
+    if (isSteward && canReopenTransferredSpec(context))
+      return `<p><strong>You now steward this problem.</strong> <a href="${specHref}">Open the spec</a> and save it so you can send it for a fresh decision.</p>`;
     // A leader has already answered this spec. Say what that answer means, not "press SEND IT!".
     const answered = state === 'SPECCED' && context.decided && context.decided.specHash === context.specHash ? context.decided.disposition : null;
     if (answered) {

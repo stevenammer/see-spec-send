@@ -1,7 +1,7 @@
 // Small, deterministic line diff for version history. It is presentation data, never authority.
 export const lineDiff = (before = '', after = '') => {
-  if (before === '' && after === '') return [];
-  const oldLines = String(before).split('\n'); const newLines = String(after).split('\n');
+  const oldLines = before === '' ? [] : String(before).split('\n');
+  const newLines = after === '' ? [] : String(after).split('\n');
   const lengths = Array.from({ length: oldLines.length + 1 }, () => Array(newLines.length + 1).fill(0));
   for (let oldAt = oldLines.length - 1; oldAt >= 0; oldAt -= 1) for (let newAt = newLines.length - 1; newAt >= 0; newAt -= 1) {
     lengths[oldAt][newAt] = oldLines[oldAt] === newLines[newAt]

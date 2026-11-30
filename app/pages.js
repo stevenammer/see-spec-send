@@ -473,7 +473,10 @@ export function frozenPostPage(item, post, events, closeout, sourceHashes = [], 
 }
 
 export function closeoutPage(item, post, report, viewer = {}) {
-  const blocks = ['facts', 'reported_claims', 'assumptions', 'open_questions', 'discussion', 'decisions'].map(name =>
+  const blocks = ['facts', 'reported_claims', 'assumptions', 'open_questions', 'ledger_entries', 'discussion',
+    'credits', 'disagreements_unresolved_at_freeze', 'decisions'].map(name =>
     `<section><h2>${escape(name.replaceAll('_', ' '))}</h2><pre>${escape(JSON.stringify(report[name] || [], null, 2))}</pre></section>`).join('');
-  return shell('Closing report', `<p><a href="/items/${encodeURIComponent(item)}/history/${encodeURIComponent(post)}">Back to frozen post</a></p><h1>Closing report</h1><p>This readable view is generated from the frozen record. It isn't a new decision or an AI sign-off.</p>${blocks}<section><h2>This is wrong / Add context</h2>${report._source_hash ? `<form data-correction="${escape(report._source_hash)}"><label>Attributed note<textarea name="note" required maxlength="2000"></textarea></label><button>This is wrong / Add context</button></form>` : '<p>No source record is available for a correction.</p>'}</section>`, viewer);
+  const nextStage = report.next_stage?.post_id
+    ? `<section><h2>Next stage</h2><p>${escape(report.next_stage.post_id)}</p></section>` : '';
+  return shell('Closing report', `<p><a href="/items/${encodeURIComponent(item)}/history/${encodeURIComponent(post)}">Back to frozen post</a></p><h1>Closing report</h1><p>This readable view is generated from the frozen record. It isn't a new decision or an AI sign-off.</p>${blocks}${nextStage}<section><h2>This is wrong / Add context</h2>${report._source_hash ? `<form data-correction="${escape(report._source_hash)}"><label>Attributed note<textarea name="note" required maxlength="2000"></textarea></label><button>This is wrong / Add context</button></form>` : '<p>No source record is available for a correction.</p>'}</section>`, viewer);
 }

@@ -6,6 +6,7 @@ import { Store } from '../core/store.js';
 import { buildCloseout, runCloseoutJobs } from '../core/closeout.js';
 import { Auth } from '../app/auth.js';
 import { createHandler } from '../app/http.js';
+import { closeoutPage } from '../app/pages.js';
 
 const stamp = '2026-11-16T12:00:00.000Z';
 
@@ -39,6 +40,11 @@ test('closeout report separates recorded types and preserves source references',
   assert.equal(report.credits[0].original_attribution.actor, 'peer');
   assert.equal(report.decisions[0].outcome, 'defer');
   assert.equal(report.next_stage.post_id, 'spec:g');
+  const html = closeoutPage('item', post.post_id, report);
+  assert.match(html, /<h2>credits<\/h2>/);
+  assert.match(html, /<h2>ledger entries<\/h2>/);
+  assert.match(html, /<h2>disagreements unresolved at freeze<\/h2>/);
+  assert.match(html, /<h2>Next stage<\/h2><p>spec:g<\/p>/);
   assert.doesNotMatch(JSON.stringify(report), /rank|score|motive|employee_count/i);
 });
 

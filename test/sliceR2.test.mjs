@@ -53,6 +53,9 @@ test('R2 N-06: history diff preserves line order and duplicate counts', () => {
     { kind: 'added', line: 'C' }, { kind: 'same', line: 'A' }, { kind: 'same', line: 'B' }, { kind: 'removed', line: 'C' },
   ]);
   assert.deepEqual(lineDiff('', ''), []);
+  assert.deepEqual(lineDiff('', 'A'), [{ kind: 'added', line: 'A' }]);
+  assert.deepEqual(lineDiff('A', ''), [{ kind: 'removed', line: 'A' }]);
+  assert.deepEqual(lineDiff('', 'A\n'), [{ kind: 'added', line: 'A' }, { kind: 'added', line: '' }]);
 });
 
 test('R2 N-04/N-05: the page distinguishes originator from steward and shows attributed credit', () => {

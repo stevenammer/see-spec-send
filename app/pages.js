@@ -269,7 +269,7 @@ export function itemPage(item, events, person, leader) {
     action = `<form data-approve="true"><h2>Decide</h2><p>Approval freezes the cap. The configured provider and its worst-case micro-dollar estimate are shown by the gateway administrator before this screen is used.</p><input type="hidden" name="spec_hash" value="${escape(context.specHash)}"><input type="hidden" name="expected_seq" value="${events.length}"><label>Cap in dollars<input name="cap_usd" type="number" min="0" step="0.01" required></label><label>How many people need to say it helps?<input name="quorum" type="number" min="1" required></label>${stepupField(item)}<button>Approve the try</button></form><form data-event="returned"><label>What needs to change?<input name="note" required></label><button>Return the spec</button></form>`;
   if (item.state === 'SENDING' && (leader || context.steward === person))
     action = `<form data-artifact="true"><h2>Deliver the try</h2><label>One HTML document<textarea name="html" required></textarea></label><button>Deliver the try</button></form>`;
-  if (item.state === 'TRYING') {
+  if (item.state === 'TRYING' || (item.state === 'HELPS' && context.artifact && !context.superseded)) {
     const canVote = !context.ineligibleHelpers.includes(person);
     // A model-built try gets no script permission in its frame. A hand-delivered try keeps its frame.
     const modelTry = events.some(event => event.type === 'tried' && event.artifact_hash === context.artifact && event.model_output === true);
@@ -279,9 +279,11 @@ export function itemPage(item, events, person, leader) {
       ? `<iframe title="Playable try" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer" src="${escape(item.bundleFrameUrl)}"></iframe>`
       : `<iframe title="Playable try" ${frameSandbox} src="/api/items/${encodeURIComponent(item.id)}/artifact/${encodeURIComponent(context.artifact)}"></iframe>`;
     const alreadySaid = context.helpers.includes(person);
-    action = `<section id="try"><h2>The try</h2>${frame}${alreadySaid ? '<p class="helps">You said this helps. It counts once.</p>' : canVote ? `<form data-event="helped"><input type="hidden" name="artifact_hash" value="${escape(context.artifact)}"><p><small>Press this only if it really helped you do the job. If it didn't, say so in the comments.</small></p><button>It helps</button></form>` : '<p>You helped shape this one, so others say whether it helps.</p>'}${context.steward === person ? '<form data-steer="true"><h2>Adopt as builder instruction</h2><label>Instruction<textarea name="instruction" required></textarea></label><button>Adopt as builder instruction</button></form>' : ''}</section>`;
+    action = item.state === 'HELPS'
+      ? `<section id="try"><h2>The try</h2>${frame}<p class="helps">People who do this work said it helps.</p></section>`
+      : `<section id="try"><h2>The try</h2>${frame}${alreadySaid ? '<p class="helps">You said this helps. It counts once.</p>' : canVote ? `<form data-event="helped"><input type="hidden" name="artifact_hash" value="${escape(context.artifact)}"><p><small>Press this only if it really helped you do the job. If it didn't, say so in the comments.</small></p><button>It helps</button></form>` : '<p>You helped shape this one, so others say whether it helps.</p>'}${context.steward === person ? '<form data-steer="true"><h2>Adopt as builder instruction</h2><label>Instruction<textarea name="instruction" required></textarea></label><button>Adopt as builder instruction</button></form>' : ''}</section>`;
   }
-  if (item.state === 'HELPS')
+  if (item.state === 'HELPS' && !action)
     action = '<p class="helps">People who do this work said it helps.</p>';
   if (item.state === 'SHELVED')
     action = `<p>This was shelved: ${escape(current?.reason || '')}</p>`;

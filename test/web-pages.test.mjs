@@ -39,6 +39,23 @@ test('everyone can see the try, but only people who may vote get the button', ()
   assert.match(asMember, /data-event="helped"/);
 });
 
+test('a confirmed try remains playable after quorum without voting or steering controls', () => {
+  const item = { ...trying(['steven', 'cleo']), state: 'HELPS' };
+  for (const [tryEvents, sandbox, bundle] of [
+    [events, 'sandbox="allow-scripts"', null],
+    [[events[0], { ...events[1], model_output: true }], 'sandbox=""', null],
+    [[events[0], { ...events[1], model_output: true }], 'sandbox="allow-scripts allow-same-origin"', 'https://bundle.example/try'],
+  ]) {
+    const page = itemPage({ ...item, bundleFrameUrl: bundle }, tryEvents, 'nick', false);
+    assert.ok(page.includes(`<iframe title="Playable try" ${sandbox}`));
+    assert.ok(page.includes(bundle || `/api/items/item1/artifact/${hash}`));
+    assert.match(page, /People who do this work said it helps/);
+    assert.doesNotMatch(page, /data-event="helped"|data-steer="true"/);
+  }
+  const superseded = itemPage({ ...item, context: { ...item.context, superseded: true } }, events, 'nick', false);
+  assert.doesNotMatch(superseded, /<iframe title="Playable try"/);
+});
+
 test('the sandbox never allows same-origin access', () => {
   assert.doesNotMatch(itemPage(trying(), events, 'steven', false), /allow-same-origin/);
 });

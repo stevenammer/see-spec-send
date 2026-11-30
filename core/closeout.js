@@ -16,10 +16,11 @@ const decisionTypes = new Set(['approved', 'returned', 'not_built', 'decided', '
 
 // This intentionally extracts only recorded fields. It does not score, infer,
 // summarize, or make a finding about anyone.
-export function buildCloseout(events, post, snapshot) {
+export function buildCloseout(events, post, snapshot, { version = 2, successorSeq } = {}) {
   if (!post || !Number.isInteger(post.opened_seq) || !Number.isInteger(post.closed_seq)
     || typeof post.snapshot_hash !== 'string' || !snapshot || snapshot.hash !== post.snapshot_hash)
     throw new Error('frozen post snapshot required');
+  if (version !== 1 && version !== 2) throw new Error('unknown closeout report version');
   const frozen = snapshotEvents(events, post);
   const byHash = new Map(events.map(event => [event.body_hash, event]));
   const reconciliationReport = reconciliation(frozen, {
@@ -34,8 +35,18 @@ export function buildCloseout(events, post, snapshot) {
       ? { actor: original.actor, ...ref(original), erased: erased(original) }
       : { status: 'unavailable or erased' } });
   }));
+  let nextStage = null;
+  if (post.successor_post_id) {
+    // Version 1 remains reproducible for stored reports. Its event is the
+    // predecessor's snapshot. Version 2 names the successor's opening event.
+    const successor = version === 1
+      ? frozen.at(-1) || { seq: post.closed_seq, body_hash: snapshot.body_hash || '' }
+      : events.find(event => event.seq === successorSeq);
+    if (!successor) throw new Error('successor opening event is unavailable');
+    nextStage = { post_id: post.successor_post_id, ...ref(successor) };
+  }
   return {
-    version: 1,
+    version,
     item: post.item,
     post: { id: post.post_id, kind: post.kind, opened_seq: post.opened_seq, closed_seq: post.closed_seq,
       snapshot_hash: post.snapshot_hash },
@@ -56,13 +67,17 @@ export function buildCloseout(events, post, snapshot) {
     disagreements_unresolved_at_freeze: reconciliationReport.contributions
       .filter(value => value.status === 'unresolved_at_freeze')
       .map(value => ({ seq: value.seq, body_hash: value.hash, erased: Boolean(byHash.get(value.hash)?.erased), status: value.status })),
-    next_stage: post.successor_post_id ? { post_id: post.successor_post_id, ...ref(frozen.at(-1) || { seq: post.closed_seq, body_hash: snapshot.body_hash || '' }) } : null,
+    next_stage: nextStage,
   };
 }
 
-function jobEvents(store, item) {
-  return store.eventRows(item).map(row => ({ ...store.eventFromRow(row), seq: row.seq,
+export function buildStoredCloseout(store, post, snapshot, version = 2) {
+  const events = store.eventRows(post.item).map(row => ({ ...store.eventFromRow(row), seq: row.seq,
     erased: store.db.prepare('SELECT erased FROM bodies WHERE hash=?').get(row.body_hash)?.erased === 1 }));
+  const successor = version === 2 && post.successor_post_id
+    ? store.db.prepare('SELECT opened_seq FROM stage_posts WHERE item=? AND post_id=?').get(post.item, post.successor_post_id)
+    : null;
+  return buildCloseout(events, post, snapshot, { version, successorSeq: successor?.opened_seq });
 }
 
 export function runCloseoutJobs(store, { limit = 20 } = {}) {
@@ -80,7 +95,7 @@ export function runCloseoutJobs(store, { limit = 20 } = {}) {
       if (!post) throw new Error('closeout post is unavailable');
       const closing = store.eventRows(job.item).find(row => row.hash === job.snapshot_hash);
       if (!closing) throw new Error('closeout snapshot is unavailable');
-      const report = buildCloseout(jobEvents(store, job.item), post, { hash: job.snapshot_hash, body_hash: closing.body_hash });
+      const report = buildStoredCloseout(store, post, { hash: job.snapshot_hash, body_hash: closing.body_hash });
       const artifact_hash = store.putArtifact(job.item, JSON.stringify(report));
       const updated = store.db.prepare("UPDATE closeout_jobs SET state='done',artifact_hash=? WHERE item=? AND post_id=? AND snapshot_hash=? AND state='pending'")
         .run(artifact_hash, job.item, job.post_id, job.snapshot_hash);

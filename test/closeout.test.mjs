@@ -30,7 +30,8 @@ test('closeout report separates recorded types and preserves source references',
     { seq: 6, body_hash: 'f', type: 'decided', actor: 'leader', disposition: 'defer', reason: 'A dependency needs review.', reason_code: 'dependency', metadata: { owner: 'op' } },
   ];
   const post = { item: 'item', post_id: 'send:a', kind: 'send', opened_seq: 1, closed_seq: 6, snapshot_hash: 'snapshot', successor_post_id: 'spec:g' };
-  const report = buildCloseout(events, post, { hash: 'snapshot', body_hash: 'f' });
+  events.push({ seq: 7, body_hash: 'g', type: 'specced', actor: 'op' });
+  const report = buildCloseout(events, post, { hash: 'snapshot', body_hash: 'f' }, { successorSeq: 7 });
   assert.equal(report.facts[0].body_hash, 'a');
   assert.equal(report.reported_claims[0].body_hash, 'e');
   assert.equal(report.assumptions[0].body_hash, 'e');
@@ -39,7 +40,8 @@ test('closeout report separates recorded types and preserves source references',
   assert.equal(report.discussion[2].reconciliation_status, 'incorporated');
   assert.equal(report.credits[0].original_attribution.actor, 'peer');
   assert.equal(report.decisions[0].outcome, 'defer');
-  assert.equal(report.next_stage.post_id, 'spec:g');
+  assert.equal(report.version, 2);
+  assert.deepEqual(report.next_stage, { post_id: 'spec:g', seq: 7, body_hash: 'g' });
   const html = closeoutPage('item', post.post_id, report);
   assert.match(html, /<h2>credits<\/h2>/);
   assert.match(html, /<h2>ledger entries<\/h2>/);
@@ -71,6 +73,38 @@ test('consumer is idempotent, restart-safe, and regenerates erased source views'
   const report = JSON.parse(store.artifact('item', store.db.prepare('SELECT artifact_hash FROM closeout_jobs').get().artifact_hash));
   assert.equal(report.discussion[0].text, '[erased]'); assert.equal(report.discussion[0].erased, true);
   store.rebuild(); assert.ok(store.verifyAll().every(row => row.ok));
+});
+
+test('new closeouts identify the successor opening event and old reports still verify', t => {
+  const { store, append, binding } = fixture(t);
+  store.registerPerson('lead', { leader: true });
+  const see = store.read('item').context.seeHash;
+  append({ type: 'specced', actor: 'op', see_hash: see, must: ['Keep notes'], how_we_know: ['Read the note'], out_of_scope: [], ...binding() });
+  const specHash = store.read('item').context.specHash;
+  const packet = store.putArtifact('item', JSON.stringify({ specHash }));
+  append({ type: 'sent', actor: 'op', spec_hash: specHash, packet_hash: packet, ...binding() });
+  append({ type: 'approved', actor: 'lead', spec_hash: specHash, packet_hash: packet, cap_usd: 0, quorum: 2,
+    reason: 'The request is now bounded enough for a trial.', ...binding() });
+  assert.deepEqual(runCloseoutJobs(store), { processed: 4 });
+
+  const stages = store.db.prepare('SELECT * FROM stage_posts WHERE item=? ORDER BY opened_seq').all('item');
+  const jobs = store.db.prepare('SELECT * FROM closeout_jobs WHERE item=?').all('item');
+  const rows = store.eventRows('item');
+  for (const job of jobs) {
+    const stage = stages.find(value => value.post_id === job.post_id);
+    const next = stages.find(value => value.post_id === stage.successor_post_id);
+    const report = JSON.parse(store.artifact('item', job.artifact_hash));
+    assert.equal(report.version, 2);
+    assert.deepEqual(report.next_stage, { post_id: next.post_id, seq: next.opened_seq, body_hash: rows[next.opened_seq - 1].body_hash });
+  }
+  const first = stages.find(value => value.kind === 'see');
+  const eventRows = store.eventRows('item').map(row => ({ ...store.eventFromRow(row), seq: row.seq }));
+  const legacyReport = buildCloseout(eventRows, first, { hash: first.snapshot_hash, body_hash: rows[first.closed_seq - 1].body_hash }, { version: 1 });
+  assert.equal(legacyReport.version, 1);
+  assert.equal(legacyReport.next_stage.seq, first.closed_seq);
+  const hash = store.putArtifact('item', JSON.stringify(legacyReport));
+  store.db.prepare('UPDATE closeout_jobs SET artifact_hash=? WHERE item=? AND post_id=?').run(hash, 'item', first.post_id);
+  assert.deepEqual(store.verifyAll(), [{ item: 'item', ok: true }]);
 });
 
 test('closeout API is read-only, authenticated, and available from the frozen post', async t => {

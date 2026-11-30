@@ -280,6 +280,8 @@ const mutants = [
   ["audit: hand delivery refuses an expired approval", "app/http.js", "if (state.context.leash?.expiresAt && clock() >= Date.parse(state.context.leash.expiresAt)) throw refused('approval expired');", "", T(['audit-findings'])],
   ["audit: hand delivery refuses while the system is stopped", "app/http.js", "if (killed(store)) throw refused('system stopped');", "", T(['audit-findings'])],
   ["audit: a named invite only makes its own account", "app/auth.js", "if (invite.for_id !== null && invite.for_id !== undefined && invite.for_id !== id) throw invalid('invite unavailable');", "", T(['audit-findings'])],
+  ['closeout successor: receipt points to opening event', 'core/closeout.js', 'events.find(event => event.seq === successorSeq)', 'frozen.at(-1)', T(['closeout'])],
+  ['closeout successor: stored version 1 remains verifiable', 'core/store.js', '(version === 1 || version === 2)', 'version === 2', T(['closeout'])],
   ['handoff: a reassigned steward can reopen the spec', 'core/machine.js', '&& !canReopenTransferredSpec(context)', '&& true', T(['steward-transfer'])],
   ['handoff: a reopened spec gets a new stage', 'core/machine.js', "context.activePost.kind === 'spec' ? context.activePost.id : `spec:${event.body_hash}`", 'context.activePost.id', T(['steward-transfer'])],
   ['visitor: required decision details remain visible', 'app/pages.js', '<fieldset><legend>Details for the selected outcome</legend>', '<fieldset hidden><legend>Details for the selected outcome</legend>', T(['ui-clarity'])],

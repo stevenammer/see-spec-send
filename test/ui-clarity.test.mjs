@@ -204,9 +204,10 @@ test('a spec page with no spec yet still has a page heading, and date boxes show
   assert.match(css, /input\[type=datetime-local\]:focus-within/);
 });
 
-test('the leader\'s other-decision form shows two fields first and folds the rest away, in plain words', () => {
+test('the leader decision form explains which outcome details are required', () => {
   const source = readFileSync(new URL('../app/pages.js', import.meta.url), 'utf8');
-  assert.match(source, /<details><summary>More detail about this decision \(all optional\)<\/summary><fieldset><legend>Outcome details<\/legend>/);
+  assert.match(source, /<fieldset><legend>Details for the selected outcome<\/legend>/);
+  assert.match(source, /Decline has no required details/);
   assert.match(source, /A short label for this decision/);
   assert.doesNotMatch(source, /Reason code<input|Policy class reference|Approval leash/);
 });

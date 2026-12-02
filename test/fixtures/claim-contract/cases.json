@@ -475,7 +475,7 @@
             "kind": "decision",
             "authority": "observed",
             "lifecycle": "draft",
-            "evidentialStatus": "unverified",
+            "evidentialStatus": null,
             "redaction": null,
             "sources": [
               "available"
@@ -647,7 +647,7 @@
             "kind": "decision",
             "authority": "ai_proposed",
             "lifecycle": "draft",
-            "evidentialStatus": "unverified",
+            "evidentialStatus": null,
             "redaction": null,
             "sources": [
               "available"
@@ -754,7 +754,7 @@
             "kind": "decision",
             "authority": "human_confirmed",
             "lifecycle": "active",
-            "evidentialStatus": "unverified",
+            "evidentialStatus": null,
             "redaction": null,
             "sources": [
               "available"

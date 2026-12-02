@@ -548,7 +548,7 @@ const mutants = [
   ["claims: agent lifecycle starts as a draft", "knowledge/claim-contract.js", "lifecycle: kind === 'agent' || kind === 'unknown' ? 'draft' : 'active',", "lifecycle: 'active',", claims],
   ["claims: a restricted claim hides its actor", "knowledge/claim-contract.js", "actor: own === 'restricted' ? { kind: 'unknown', id: null } : { kind, id: event.actor ?? null },", "actor: { kind, id: event.actor ?? null },", claims],
   ["claims: a redacted claim hides its text", "knowledge/claim-contract.js", "text: own === 'available' ? base.text : REDACTED[own],", "text: base.text,", claims],
-  ["claims: a redacted claim has unknown status", "knowledge/claim-contract.js", "if (own !== 'available') claim.evidentialStatus = 'unknown';", "", claims],
+  ["claims: a redacted claim has unknown status", "knowledge/claim-contract.js", "if (own !== 'available' && base.kind !== 'decision') claim.evidentialStatus = 'unknown';", "", claims],
   ["claims: a restricted claim hides its event", "knowledge/claim-contract.js", "event: own === 'restricted' ? null : event.body_hash,", "event: event.body_hash,", claims],
   ["claims: a person's decision carries a receipt", "knowledge/claim-contract.js", "if (kind === 'person' && !forked && own === 'available') {", "if (false) {", claims],
   ["claims: an agent decision is flagged", "knowledge/claim-contract.js", "else note('agent_decision_not_authoritative', event);", "", claims],
@@ -562,6 +562,13 @@ const mutants = [
   ["claims: links to hidden claims are dropped", "knowledge/claim-contract.js", "links: links.filter(link => visibleIds.has(link.from) && visibleIds.has(link.to))", "links: links", claims],
   ["claims: a summary shows status and source state", "knowledge/claim-contract.js", "(sources: ${sources}${flags ? `; ${flags}` : ''})`", "`", claims],
   ["claims: the digest covers the whole view", "knowledge/claim-contract.js", "createHash('sha256').update(value).digest('hex');\nconst REDACTED", "createHash('sha256').update('x').digest('hex');\nconst REDACTED", claims],
+  ["claims: a decision must carry a null status", "knowledge/claim-contract.js", "if (claim.evidentialStatus !== null) bad('decision and rejection claims carry evidentialStatus null');", "void 0;", claims],
+  ["claims: a rejection is a no-status kind", "knowledge/claim-contract.js", "['decision', 'rejection']);\nexport const ACTOR", "['decision']);\nexport const ACTOR", claims],
+  ["claims: other kinds cannot have a null status", "knowledge/claim-contract.js", "else if (!EVIDENTIAL.includes(claim.evidentialStatus)) bad(", "else if (false) bad(", claims],
+  ["claims: a decision cannot change evidential status", "knowledge/claim-contract.js", "if (axis === 'evidentialStatus' && NO_STATUS_KINDS.includes(claim.kind)) throw", "if (false) throw", claims],
+  ["claims: a decision is projected without a status", "knowledge/claim-contract.js", "sources: [source], status: null });", "sources: [source], status: 'unverified' });", claims],
+  ["claims: a redacted decision stays not applicable", "knowledge/claim-contract.js", "if (own !== 'available' && base.kind !== 'decision') claim", "if (own !== 'available') claim", claims],
+  ["claims: a summary shows not applicable", "knowledge/claim-contract.js", "evidentialStatus ?? 'n/a'}]", "evidentialStatus}]", claims],
 ];
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
 // --shard K/N runs every Nth mutant starting at K, so CI can spread the set across parallel jobs.

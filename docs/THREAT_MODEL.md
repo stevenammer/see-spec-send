@@ -256,3 +256,37 @@ limits, recovery behavior and remaining external-provider work.
 Mentoring tables are separate from work events and derived search/contribution tables. Both participants explicitly opt in; only the invited mentor accepts. Reads bind the participant identities, with no leader override. PRIVATE evidence is owner-only. Mentor sharing binds the specific mentor, and sponsor sharing binds one explicitly named person. Revocation removes that person's future application access. Opting out closes relationships and revokes owned shares. Neither revocation nor source erasure promises to undo copies already read or older backups. A host administrator who can read the SQLite database remains trusted.
 
 The local preview is a separate fixture database, bound to loopback. Its account access file and data directory are private. It never enables a hosted provider. Current public-demo labels distinguish real machine rules from fixture AI/build output.
+
+## Local privacy screen (2026-11-30)
+
+**Risk:** a visitor or employee pastes something private (a customer's account, a card number, an HR detail, a key) and the gateway forwards it to a cloud model. **Control:** a local privacy screen on the gateway host checks the text before any provider call, and holds it if it looks private. It covers Effort replies, SPEC drafts, Vision Quest and analysis calls, the chat, Anthropic and Responses proxy endpoints, and builder prompts. It is on by default for the live demo and off elsewhere (`SSS_PRIVACY_SCREEN`). Details and settings: [PRIVACY_DATA_MAP.md](PRIVACY_DATA_MAP.md) and [DEPLOY_LIVE_DEMO.md](DEPLOY_LIVE_DEMO.md).
+
+| Attack or failure | Control | Proof |
+| --- | --- | --- |
+| Card, SSN, phone, email, address, key, bank or birth date text reaches a provider | Deterministic detectors run first and hold without asking any model | `format detectors`, `a format hit holds without asking the model at all` |
+| Private information described in words (customer accounts, financials, HR, unreleased plans, credentials, confidential content) | A local model returns a strict JSON verdict with exact spans; anything off-contract is a hold | `model verdicts`, `the model layer holds judgment calls` |
+| A format-clean post is later recognized as private by the local model | The post-save check quarantines the item, shows its text only to its author and administrators, blocks model prompts containing it, and logs category plus time only | `post-save model finding quarantines an accepted item` |
+| The local model is down, slow, wrong or deaf to the abort signal | Fail closed: nothing is sent, the person gets a plain message, the call is not charged | `fail closed` tests |
+| A held call still costs money or leaves a receipt | The check runs before the ledger reserves | `gateways hold before anything is reserved or charged` |
+| A leader overrides someone else's hold | Only the author can confirm text as made up, and never a card, SSN, key, bank number or credential | `made-up confirmation` |
+| The log becomes a second copy of the private text | Logs hold categories and counts only; hold responses carry masked previews | `logs carry categories and counts` |
+| A new lane calls a provider without the screen | The screen wraps the provider object itself (`providerFor`), and the gateways check it before reserving | `providerFor wraps only when the screen is on` |
+
+**Measured on the labeled synthetic set (87 items: 25 with a format secret, 22 private by judgment, 40 plain or tricky negatives).** (The published `eval/privacy-set.json` has 86 items: it omits one fake Stripe-format live key, item f14, because GitHub push protection blocks live-format keys even when fake. The numbers below were measured on all 87.) Command: `node scripts/eval-privacy.mjs --url http://PRIVACY_MODEL_HOST:18089/v1 --show-misses`. Run on 2026-11-30 against the real Qwen3.5 4B on the Oracle box:
+
+| Layer | Precision | Recall |
+| --- | --- | --- |
+| Deterministic layer, against format secrets | 0.962 (1 false alarm) | 1.0 (25 of 25) |
+| Model layer, against judgment cases | 1.0 | 1.0 (22 of 22) |
+| Model layer on the format items | 1.0 | 0.72 (18 of 25), so it is not a substitute for the formats |
+| Combined screen | 0.979 | 1.0 (47 of 47) |
+
+How much to trust those numbers: the same author wrote the set and the detectors. It is small, mostly blatant, and written alongside the detectors, so these figures show the machinery works and the obvious cases are caught. They are not an estimate of real-world recall. The one false alarm is a placeholder street address ("123 Main Street" in an example), which the street detector cannot tell from a real one. Without a model (the default test run uses a keyword stub, labeled as such) the harness checks only the plumbing.
+
+**Does not catch, and the owner should know:**
+- A 4B model is a filter, not a guarantee. It can miss unusual phrasings, details buried in long text, and text written to talk it down. It can also hold harmless text.
+- The deterministic layer is the hard floor and is a guarantee only for its formats. A person's name, a company name, a street written without a street word, an unlabeled number, a birth date without a birth word, and private facts about a named person all pass it.
+- Reserved fiction passes on purpose: example.com style email domains and the 555-01xx phone block. A real address or number made to look like those would pass.
+- The operator's own system prompts are not screened, and text a model returns is not screened (only what goes out).
+- "Confirm it is made up" is the author's word. It exists for the fictional demo and is off outside the live profile unless enabled.
+- The deterministic floor prevents matched formats from being stored. A later model finding can quarantine an already saved item, but a local model can miss private wording before it flags it. The model is a filter, not proof of safety.

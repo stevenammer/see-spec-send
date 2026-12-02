@@ -1,0 +1,8 @@
+# Groups the three host units of the live lane. `systemctl stop sss-live.target` stops all of them; demo.sh reset and
+# demo.sh rollback-fixture use it.
+[Unit]
+Description=See Spec Send live lane (gateway, worker, watchdog)
+Wants=sss-live-gateway.service sss-live-worker.service sss-live-watchdog.service
+
+[Install]
+WantedBy=multi-user.target

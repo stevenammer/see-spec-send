@@ -291,7 +291,7 @@ const mutants = [
   ['gateway policy version history', "this.db.prepare('INSERT INTO gateway_policy_versions VALUES(?,?,?)').run(version, bytes, seal);", ''],
   ['Quest hold release audit', 'audit.seal = digest(canonical(audit));', "audit.seal = '';"],
   ['provider command env isolation', "env: { PATH: process.env.PATH || '/usr/bin:/bin' }", 'env: process.env'],
-  ['provider priced required', "if (!provider.price || !integer(provider.price.inputMicrosPerMillion) || !integer(provider.price.outputMicrosPerMillion)) throw Error('priced provider required');", ''],
+  ['provider priced required', "if (!provider.price || !integer(provider.price.inputMicrosPerMillion) || !integer(provider.price.outputMicrosPerMillion)\n    || (provider.price.cachedInputMicrosPerMillion !== undefined && (!integer(provider.price.cachedInputMicrosPerMillion) || provider.price.cachedInputMicrosPerMillion > provider.price.inputMicrosPerMillion))) throw Error('priced provider required');", ''],
   ['provider host allowlist', "if (!Array.isArray(hosts) || !hosts.includes(url.hostname)) throw Error('provider host is not allowlisted');", ''],
   ['provider redirect refusal', "redirect: 'error'", "redirect: 'follow'"],
   ['provider response cap', "if (bytes > responseBytes)", "if (false)"],

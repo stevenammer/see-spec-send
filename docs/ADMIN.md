@@ -37,7 +37,7 @@ command prints a warning when it is used. For HTTPS, omit it and give the public
 
 ### Playable OpenCode bundles
 
-Use `serve --bundle-port 8081` to enable script-capable, model-built bundle tries on a separate origin. `--bundle-host-suffix` defaults to `localhost`, so browsers resolve signed per-bundle labels to loopback. The bundle listener has a random, process-local signing secret and never logs it. It serves only GET and HEAD for files listed in a validated manifest.
+Use `serve --bundle-port 8081` to enable script-capable, model-built bundle tries on a separate origin. `--bundle-host-suffix` defaults to `localhost`, so browsers resolve signed per-bundle labels to loopback. The bundle listener has a random, process-local signing secret and never logs it. It serves only GET and HEAD for files listed in a validated manifest, and the single page of a static model-built try. Behind a tunnel with one hostname, add `--bundle-public-url https://HOST`: the signed label then moves into the first path segment (`https://HOST/<label>/`) and the host must match exactly.
 
 This origin protects the app's cookies, API, and local storage from model-built code. It does not make that code safe to trust: it can render or navigate inside its own frame, and anything a tester types into the build is visible to it. Do not enter sensitive data.
 
@@ -74,6 +74,8 @@ node cli.js worker --builder container --gateway-socket /srv/sss/run/gateway.soc
 `gateway serve` keeps the provider key; the builder container never sees it. The socket's directory must be private to the service user (the command refuses a directory others can write). The container gets a one-run token that the gateway checks against the approved spec and the caps. The token reaches `docker run` through its environment, not its arguments, so it isn't in the host process list. It is still visible to anyone who can run `docker inspect`, which means anyone with Docker access.
 
 **The worker needs the Docker socket, and that is root on the host.** Run the worker as a dedicated user on a host that holds nothing else you care about, or accept that anyone who can make the worker misbehave can take the host. The container itself has no IP network (its one channel out is a socket to the metering gateway), a read-only root, a non-root user, no capabilities, and limits on processes, CPU and memory. Every `docker` call the worker makes has a 20 second timeout. The build deadline (30 seconds) is also enforced inside the container, so a dead worker cannot leave a build running. `kill set` and the watchdog stop named builder containers.
+
+Two options keep the provider key out of the web process. `gateway serve ... --with-effort` also answers queued Effort and SPEC-draft jobs from the gateway process, and `node cli.js effort-worker --effort-provider NAME` does the same as a separate process. Without either, the web app has to run with `--enable-effort --effort-provider NAME` and therefore hold the key. `node cli.js watchdog --ledger-guard` adds a money check to the watchdog: it sets the kill latch if the ledger fails its own verification or any cap (day, lifetime, `person_day_micros`) is exceeded. The hosted live lane uses all three ([DEPLOY_LIVE_DEMO.md](DEPLOY_LIVE_DEMO.md)).
 
 Pinned image: `worker/builder-image.digest`; its package list is `worker/builder-image.sbom.txt`. Pull it first: `docker pull $(cat worker/builder-image.digest)`.
 

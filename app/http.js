@@ -11,7 +11,7 @@ import { Integrations } from './integrations.js';
 import { ScimServer } from './scim.js';
 import { handoffMarkdown, handoffPackage } from '../handoff/export.js';
 import { closeoutPage, feedPage, frozenPostPage, htmlHeaders, itemPage, newItemPage, passwordPage, questPage, redeemPage, signInPage, wordsPage } from './pages.js';
-import { invalid, kindOf, refused, tooLarge as tooLargeError } from '../core/errors.js';
+import { budget as budgetError, invalid, kindOf, refused, tooLarge as tooLargeError } from '../core/errors.js';
 import { redact } from '../provider/safe-http.js';
 import { CURRENT_RULES, validDateOnly } from '../core/machine.js';
 import { annexVisible, currentAnnexes } from '../reanalysis/read.js';
@@ -26,7 +26,8 @@ import { challengeAnalysisReceipt, readAnalysisReceipt, runAnalysis } from '../i
 import { intelligencePage } from './pages-intelligence.js';
 import { adminPage, adminRefusedPage, unavailablePage } from './pages-admin.js';
 import { effortAllowance } from '../gateway/effort.js';
-import { budgetSentence } from '../gateway/budget.js';
+import { budgetSentence, budgetCode, RESTING_SENTENCE } from '../gateway/budget.js';
+import { COOKIE_PLAIN } from './open-demo.js';
 import { Mentoring } from '../core/mentoring.js';
 import { mentoringHome, mentoringRequest, mentoringEvidence } from './pages-mentoring.js';
 import { emptyScope, validScope } from '../core/scope.js';
@@ -37,6 +38,7 @@ import { challengeClaim } from '../knowledge/corrections.js';
 import { searchKnowledge } from '../knowledge/index.js';
 import { bump, metrics as operationalMetrics, ready as operationalReady } from './ops.js';
 import { appendAudit } from '../core/audit.js';
+import { PrivacyHold, screenFromEnv } from '../provider/privacy.js';
 
 // Object key order does not change a retry identity. Array order is meaningful.
 const canonical = value => JSON.stringify(value, (_key, entry) =>
@@ -104,18 +106,23 @@ const headers = (res, secure = false) => {
   res.setHeader('cross-origin-opener-policy', 'same-origin');
   res.setHeader('cross-origin-resource-policy', 'same-origin');
 };
-// Hosted demo only: with SSS_DEMO_BANNER=1 every ordinary app page gets one fixed notice right after <body>. Unset, nothing changes.
-// Pages with their own policy (built artifacts) are never touched.
+// Hosted demo only: with SSS_DEMO_BANNER=1 every app page gets one fixed notice right after <body>. Unset, nothing changes.
+// This is server-rendered markup, not an inline script, so it is safe on an app page whose CSP has a different frame-src.
 export const DEMO_BANNER_TEXT = 'Demo: everything here is made-up data, wiped every day at 00:00 UTC. Don\'t type real information.';
-const withDemoBanner = (html, csp) => process.env.SSS_DEMO_BANNER === '1' && csp === htmlHeaders && typeof html === 'string'
-  ? html.replace('<body>', `<body><p class="demo-banner" role="note">${DEMO_BANNER_TEXT.replace(/'/g, '&#39;')}</p>`) : html;
+// The live lane (SSS_DEMO_LIVE=1) sends visitor text to a real model, so its notice must say so.
+export const DEMO_BANNER_LIVE_TEXT = 'Demo: made-up data, wiped every day at 00:00 UTC. What you type is sent to Google\'s Gemini model to write replies and tries. Don\'t type real information.';
+// The open demo has no invite, so its notice also says who can read what you type, and what happens when the day's share runs out.
+export const DEMO_BANNER_OPEN_TEXT = 'Open demo: made-up data, wiped every day at 00:00 UTC. What you type is sent to Google\'s Gemini model to write replies and tries, and the person who runs this demo can read it. Spending is capped for each visitor and each network; when it runs out the demo rests until the next day. Don\'t type real information.';
+const bannerText = () => (process.env.SSS_DEMO_OPEN === '1' ? DEMO_BANNER_OPEN_TEXT : process.env.SSS_DEMO_LIVE === '1' ? DEMO_BANNER_LIVE_TEXT : DEMO_BANNER_TEXT);
+const withDemoBanner = (html, _csp, extra = '') => (process.env.SSS_DEMO_BANNER === '1' || extra) && typeof html === 'string'
+  ? html.replace('<body>', `<body>${process.env.SSS_DEMO_BANNER === '1' ? `<p class="demo-banner" role="note">${bannerText().replace(/'/g, '&#39;')}</p>` : ''}${extra}`) : html;
 const page = (res, html, csp = htmlHeaders) => {
   res.writeHead(200, {
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
     'content-security-policy': csp,
   });
-  res.end(withDemoBanner(html, csp));
+  res.end(withDemoBanner(html, csp, res.openBar));
 };
 const unsafe = new Set(['__proto__', 'constructor', 'prototype']);
 const safeObject = value =>
@@ -267,7 +274,13 @@ const validEvent = input => {
 
 const postBinding = req => ({ post_id: req.headers['x-post-id'], post_version: req.headers['x-post-version'] });
 
-export function createHandler({ auth, store, integrations, questModel = null, analysisAskModel = null, analysisGateway = null, secure = true, origin = 'https://localhost', clock = Date.now, log = () => {}, auditLog = null, trustedProxy = false, canRead: readPolicy = defaultCanRead, bundleServer = null, metricsToken = null, databaseSize = () => 0, readiness = null, disablePasswordLogin = false, legacyPosts = false, teams = null, slack = null }) {
+const storedStrings = value => {
+  if (typeof value === 'string') return [value];
+  if (!value || typeof value !== 'object') return [];
+  return Object.values(value).flatMap(storedStrings);
+};
+
+export function createHandler({ auth, store, integrations, questModel = null, analysisAskModel = null, analysisGateway = null, privacyScreen = null, secure = true, origin = 'https://localhost', clock = Date.now, log = () => {}, auditLog = null, trustedProxy = false, canRead: readPolicy = defaultCanRead, bundleServer = null, metricsToken = null, databaseSize = () => 0, readiness = null, disablePasswordLogin = false, legacyPosts = false, teams = null, slack = null, openDemo = null }) {
   if (bundleServer && (!bundleServer.hostSuffix || typeof bundleServer.bundleUrl !== 'function')) throw new Error('invalid bundle server configuration');
   integrations ||= new Integrations(store, { origin });
   const mentoring = new Mentoring(store, { clock });
@@ -275,6 +288,43 @@ export function createHandler({ auth, store, integrations, questModel = null, an
   const scim = auth?.provisioning ? new ScimServer({ provisioning: auth.provisioning, origin, clock }) : null;
   // Fixed one-minute windows per signed-in member. Memory holds one entry per member.
   const writes = new Map();
+  // A write never stores a deterministic private format. Check each distinct text value only, so confirmation stays
+  // bound to the exact field text the author reviewed and no raw value is emitted to a log or error response.
+  const guardStoredText = (value, person) => {
+    if (!privacyScreen) return;
+    for (const candidate of new Set(storedStrings(value))) {
+      const verdict = privacyScreen.inspectFormats(candidate, { person });
+      if (!verdict.pass) throw new PrivacyHold(verdict);
+    }
+  };
+  // The second privacy checker never delays a successful write. Until it passes, model-bound text is held back;
+  // a down local model therefore changes a post to "not yet AI-checked" rather than hiding it from people.
+  if (privacyScreen) privacyScreen.quarantineLookup = value => store.privacyQuarantinedTextIn(value);
+  const checkSavedText = (item, author, value) => {
+    if (!privacyScreen) return;
+    const textValue = [...new Set(storedStrings(value))].join('\n\n');
+    privacyScreen.checkSaved({ item, author, text: textValue, at: new Date(clock()).toISOString(),
+      onPending: () => store.setPrivacyPending(item, author, new Date(clock()).toISOString()),
+      onFlag: hold => store.quarantinePrivacy(item, author, hold, new Date(clock()).toISOString()),
+      onPass: () => store.clearPrivacyQuarantine(item),
+      // Retry is deliberately request-driven: any later cloud use retries its own local check. This avoids a timer
+      // that can pile up while the local model is down, while pending content remains visible to people.
+      onUnavailable: () => store.setPrivacyPending(item, author, new Date(clock()).toISOString()),
+    });
+  };
+  const privacyView = (item, events, viewer, viewerLeader) => {
+    const status = store.privacyQuarantine(item);
+    const canSee = !status || status.author === viewer || viewerLeader;
+    if (canSee) return { events, status, canSee };
+    const hide = value => typeof value === 'string' ? 'held for a privacy check' : Array.isArray(value) ? value.map(hide) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, hide(entry)])) : value;
+    return { events: events.map(event => hide(event)), status, canSee };
+  };
+  const privacyListing = (items, viewer, viewerLeader) => items.map(item => {
+    const status = store.privacyQuarantine(item.id);
+    return status && status.author !== viewer && !viewerLeader
+      ? { ...item, problem: 'Held for a privacy check', privacy: 'held' }
+      : status ? { ...item, privacy: status.state } : item;
+  });
   // Operations counters deliberately use route templates and outcome classes,
   // never IDs, addresses, query strings, or people.
   const requestCounts = Object.create(null), signInCounts = Object.create(null);
@@ -293,8 +343,12 @@ export function createHandler({ auth, store, integrations, questModel = null, an
     try { return checkedFromQuest(quest, person); } catch (error) { throw invalid(error.message); }
   };
   const cookieName = secure ? '__Host-sss' : 'sss';
+  // Open demo only: a second cookie that lets a returning visitor get their own private cast back instead of a new one.
+  const visitorCookieName = secure ? `__Host-${COOKIE_PLAIN}` : COOKIE_PLAIN;
   const cookie = value =>
     `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
+  // The same attributes as the session cookie (and the __Host- prefix over HTTPS), kept for a day.
+  const visitorCookie = value => `${visitorCookieName}${cookie(value).slice(cookieName.length)}; Max-Age=86400`;
   const oidcBinderName = secure ? '__Host-sss-oidc' : 'sss-oidc';
   const oidcBinderCookie = value =>
     `${oidcBinderName}=${value}; Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
@@ -316,6 +370,8 @@ export function createHandler({ auth, store, integrations, questModel = null, an
       throw error;
     }
   };
+  // The sign-in page's open-door panel: shown only when the open demo is on, and says "resting" when it can't take anyone today.
+  const openState = () => (openDemo ? { resting: !openDemo.status().ok } : null);
   const accountOf = value => (typeof value === 'string' ? value.slice(0, 64) : null);
   const serve = async (req, res, context) => {
     headers(res, secure);
@@ -378,6 +434,11 @@ export function createHandler({ auth, store, integrations, questModel = null, an
       const session = sessionToken && auth.session(sessionToken);
       if (session) context.person = session.person;
       if (req.method === 'GET' && !url.pathname.startsWith('/api/') && /text\/html/.test(req.headers.accept || '')) res.browserPage = { signedIn: Boolean(session) };
+      // Open demo: a visitor's seat can reach only the story pages and calls listed in OpenDemo.allowed, and can read only the
+      // items posted to their own private group. Everything else (admin, metrics, mentoring, search, connectors) is refused.
+      const guest = session && openDemo ? openDemo.cohortOf(session.person) : null;
+      if (guest && !openDemo.allowed(req.method, url.pathname)) return json(res, 403, { error: 'request refused' });
+      if (guest && req.method === 'GET') res.openBar = openDemo.bar(session.person, url.pathname);
       if (req.method === 'GET' && url.pathname === '/metrics-lite') {
         const authorization = req.headers.authorization;
         const bearer = typeof authorization === 'string' && authorization.startsWith('Bearer ') && authorization.slice(7);
@@ -390,7 +451,7 @@ export function createHandler({ auth, store, integrations, questModel = null, an
         return json(res, 415, { error: 'request refused' });
       if (
         change &&
-        !['/api/login', '/api/invite/redeem'].includes(url.pathname) &&
+        !['/api/login', '/api/invite/redeem', '/api/open/enter'].includes(url.pathname) &&
         (!sameOrigin(req.headers.origin || req.headers.referer) ||
           req.headers['x-csrf-token'] !== session?.csrf)
       )
@@ -398,7 +459,9 @@ export function createHandler({ auth, store, integrations, questModel = null, an
       let input = change ? await body(req) : {};
       // Only an event kind, never its body, is retained for the audit stream.
       if (typeof input.type === 'string') context.auditType = input.type;
-      const readable = item => session && canRead(session.person, store.readScope(item), readPolicy);
+      // A visitor reads only what was posted to their own group, never open items.
+      const guestPolicy = (viewer, scope) => readPolicy(viewer, scope) && Array.isArray(scope?.audience) && scope.audience.includes(openDemo.groupOf(guest));
+      const readable = item => session && canRead(session.person, store.readScope(item), guest ? guestPolicy : readPolicy);
       const ip = clientAddress(req, trustedProxy);
       const admin = () => Boolean(session && store.actor(session.person, '').leader);
       // For the header: an unregistered session holder is simply not a leader.
@@ -490,6 +553,17 @@ export function createHandler({ auth, store, integrations, questModel = null, an
         res.setHeader('set-cookie', cookie(login.value));
         return json(res, 200, { csrf: login.csrf });
       }
+      if (req.method === 'POST' && url.pathname === '/api/open/enter') {
+        if (!openDemo || !sameOrigin(req.headers.origin || req.headers.referer)) return json(res, 404, { error: 'not found' });
+        const entered = openDemo.enter({ address: ip, resume: cookies(req)[visitorCookieName] });
+        if (entered.resting) {
+          emit({ event: 'open_enter', rid: context.rid, outcome: 'resting', reason: entered.resting });
+          return json(res, 503, { error: RESTING_SENTENCE, code: 'demo_resting' });
+        }
+        emit({ event: 'open_enter', rid: context.rid, outcome: 'ok' });
+        res.setHeader('set-cookie', [cookie(entered.session.value), visitorCookie(entered.token)]);
+        return json(res, 201, { csrf: entered.session.csrf });
+      }
       if (req.method === 'POST' && url.pathname === '/api/invite/redeem') {
         const login = await outcome(context, 'invite_redeem', () => auth.redeem(input.invite, input.id, input.password, ip),
           { person: accountOf(input.id), account: accountOf(input.id) });
@@ -497,7 +571,7 @@ export function createHandler({ auth, store, integrations, questModel = null, an
         return json(res, 201, { csrf: login.csrf });
       }
       if (req.method === 'GET' && url.pathname === '/words') return page(res, wordsPage(session ? leaderView() : { signedOut: true }));
-      if (req.method === 'GET' && url.pathname === '/signin') return page(res, signInPage({ oidc: Boolean(auth.oidc), password: !disablePasswordLogin }));
+      if (req.method === 'GET' && url.pathname === '/signin') return page(res, signInPage({ oidc: Boolean(auth.oidc), password: !disablePasswordLogin, open: openState() }));
       if (req.method === 'GET' && url.pathname === '/redeem') return page(res, redeemPage());
       if (req.method === 'POST' && url.pathname === '/api/logout') {
         auth.revoke(sessionToken);
@@ -509,11 +583,29 @@ export function createHandler({ auth, store, integrations, questModel = null, an
           ? json(res, 200, { id: session.person, csrf: session.csrf, auth_method: session.auth_method, stepup_fresh: auth.stepupFresh(sessionToken) })
           : json(res, 403, { error: 'request refused' });
       if (!session) {
-        if (req.method === 'GET' && url.pathname === '/') return page(res, signInPage({ oidc: Boolean(auth.oidc), password: !disablePasswordLogin }));
+        if (req.method === 'GET' && url.pathname === '/') return page(res, signInPage({ oidc: Boolean(auth.oidc), password: !disablePasswordLogin, open: openState() }));
         return json(res, 403, { error: 'request refused' });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/privacy/confirm') {
+        if (!privacyScreen || !exactKeys(input, ['hold_id']) || typeof input.hold_id !== 'string' || !/^[a-f0-9]{24}$/.test(input.hold_id)) return json(res, 409, { error: 'request refused' });
+        privacyScreen.confirm(session.person, input.hold_id);
+        const quarantine = store.db.prepare("SELECT item FROM privacy_quarantine WHERE hold_id=? AND author=? AND state='held'").get(input.hold_id, session.person);
+        if (quarantine) store.clearPrivacyQuarantine(quarantine.item);
+        return json(res, 204, {});
       }
       if (change && !spend(session.person, clock()))
         return json(res, 429, { error: 'slow down, try again in a minute' });
+      if (req.method === 'POST' && url.pathname === '/api/open/persona') {
+        if (!guest || !exactKeys(input, ['persona'])) return json(res, 403, { error: 'request refused' });
+        const next = openDemo.switchTo(sessionToken, session, input.persona);
+        if (!next) return json(res, 409, { error: 'request refused' });
+        res.setHeader('set-cookie', cookie(next.value));
+        return json(res, 200, { csrf: next.csrf });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/stepup' && guest) {
+        auth.demoStepup(sessionToken);
+        return json(res, 204, {});
+      }
       if (req.method === 'POST' && url.pathname === '/api/stepup') {
         await outcome(context, 'step_up', () => auth.stepup(sessionToken, input.password, ip),
           { person: session.person, account: session.person });
@@ -535,7 +627,7 @@ export function createHandler({ auth, store, integrations, questModel = null, an
       if (req.method === 'GET' && url.pathname === '/') {
         const listing = store.listPage(pageAfter(url));
         // The JSON list already hides restricted items from people outside their audience. The page has to as well.
-        return page(res, feedPage(listing.items.filter(item => readable(item.id)), listing.next, { person: session.person, leader }));
+        return page(res, feedPage(privacyListing(listing.items.filter(item => readable(item.id)), session.person, leader), listing.next, { person: session.person, leader }));
       }
       if (req.method === 'GET' && url.pathname === '/items/new') return page(res, newItemPage({ leader }));
       if (req.method === 'GET' && url.pathname === '/quest') {
@@ -656,20 +748,24 @@ export function createHandler({ auth, store, integrations, questModel = null, an
       if (req.method === 'GET' && view) {
         if (!readable(view[1])) {
           const scope = store.readScope(view[1]);
-          if (!scope) return json(res, 404, { error: 'not found' });
+          // A visitor learns nothing about work outside their own cast, not even that it exists or who stewards it.
+          if (!scope || guest) return json(res, 404, { error: 'not found' });
           return page(res, `<main><h1>Restricted related case</h1><p>A restricted related case exists. Ask ${String(scope.steward || 'its steward').replace(/[&<>]/g, '')} for details.</p></main>`);
         }
         const state = store.read(view[1]);
-        const events = store.events(view[1]);
+        const privacy = privacyView(view[1], store.events(view[1]), session.person, leader);
+        const events = privacy.events;
         const artifactBytes = state.context.artifact && store.artifact(view[1], state.context.artifact);
-        const bundleFrameUrl = bundleServer && typeof artifactBytes === 'string' && artifactBytes.startsWith('{"sss_bundle":1')
+        const modelArtifact = events.some(event => event.type === 'tried' && event.artifact_hash === state.context.artifact && event.model_output === true);
+        const bundleStatic = modelArtifact && typeof artifactBytes === 'string' && !artifactBytes.startsWith('{"sss_bundle":1');
+        const bundleFrameUrl = bundleServer && modelArtifact && typeof artifactBytes === 'string'
           ? bundleServer.bundleUrl(state.context.artifact) : null;
         if (bundleFrameUrl && new URL(bundleFrameUrl).origin === new URL(origin).origin) throw new Error('bundle origin must differ from app origin');
         if (state.state === 'SPECCED' && leader && state.context.steward !== session.person)
           auth.reviewApproval(sessionToken, view[1], state.context.specHash, events.length);
         return page(
           res,
-          itemPage({ id: view[1], ...state, bundleFrameUrl, ssoStepup: session.auth_method === 'oidc', ssoStepupFresh: auth.stepupFresh(sessionToken),
+          itemPage({ id: view[1], ...state, privacy: privacy.status && { state: privacy.status.state, author: privacy.status.author, yours: privacy.canSee }, bundleFrameUrl, bundleStatic, ssoStepup: session.auth_method === 'oidc', demoStepup: Boolean(guest), ssoStepupFresh: auth.stepupFresh(sessionToken),
             packet: (state.context.sent?.packetHash || state.context.decided?.packetHash)
               ? store.artifact(view[1], state.context.sent?.packetHash || state.context.decided.packetHash) : null,
             decisionPackets: Object.fromEntries(events.filter(event => ['approved', 'returned', 'not_built', 'decided'].includes(event.type) && event.packet_hash)
@@ -710,6 +806,7 @@ export function createHandler({ auth, store, integrations, questModel = null, an
       if (req.method === 'POST' && renew) {
         if (!exactKeys(input, ['annex', 'what_is_new', 'reason']) || !hex(input.annex) || !text(input.what_is_new, 2000) || !text(input.reason, 2000)) return json(res, 409, { error: 'request refused' });
         if (!readable(renew[1])) return json(res, 403, { error: 'request refused' });
+        guardStoredText({ what_is_new: input.what_is_new, reason: input.reason }, session.person);
         // Like a fork, a renewal copies the SEE text, so it keeps the parent's audience.
         const renewAudience = store.readScope(renew[1])?.audience || [];
         const key = req.headers['idempotency-key'] || randomUUID();
@@ -722,15 +819,21 @@ export function createHandler({ auth, store, integrations, questModel = null, an
         const listing = store.listPage(pageAfter(url));
         // One receipt verification pass covers the whole page.
         const budgets = meteringSummaries(store, listing.items.map(item => item.id));
-        return json(res, 200, { items: listing.items.filter(item => readable(item.id)).map(item => ({ ...item,
+        return json(res, 200, { items: privacyListing(listing.items.filter(item => readable(item.id)), session.person, leader).map(item => ({ ...item,
           spent_basis: 'legacy charged events only', gateway_budget: budgets.get(item.id) })), next: listing.next });
       }
       if (req.method === 'POST' && url.pathname === '/api/items') {
+        // A visitor's post goes to their own group and nowhere else, and starts no Quest or related-item lookup.
+        if (guest) {
+          if (Object.hasOwn(input, 'quest') || typeof input.original !== 'string') return json(res, 409, { error: 'request refused' });
+          input = { original: input.original, audience: [openDemo.groupOf(guest)] };
+        }
         if (!input.quest && tooLarge(input)) return json(res, 413, { error: 'request too large' });
         if (Object.hasOwn(input, 'original')) {
           if (!exactKeys(input, ['original', 'audience', 'related']) || !text(input.original, 4000)
             || (input.audience !== undefined && (!Array.isArray(input.audience) || !input.audience.every(value => typeof value === 'string'))))
             return json(res, 409, { error: 'request refused' });
+          guardStoredText(input.original, session.person);
           const idem = req.headers['idempotency-key'] || randomUUID();
           // A retry must point at the same fresh item, so idempotency can run before
           // Store's fresh-item guard. Random IDs turn a double click into two SEEs.
@@ -740,6 +843,7 @@ export function createHandler({ auth, store, integrations, questModel = null, an
             original: prior.original, rules: prior.rules, audience: prior.audience, related: prior.related, at: prior.at };
           store.append(id, retry || { type: 'posted', actor: session.person, original: input.original,
             rules: CURRENT_RULES, ...(input.audience ? { audience: input.audience } : {}), ...(input.related ? { related: input.related } : {}), at: new Date(clock()).toISOString() }, { idem });
+          if (!retry) checkSavedText(id, session.person, input.original);
           return json(res, 201, { id, state: store.read(id) });
         }
         // The older problem-and-verdict way of posting made items under the first, weaker rule set (no decision packet, no
@@ -747,6 +851,7 @@ export function createHandler({ auth, store, integrations, questModel = null, an
         if (!input.quest && !legacyPosts) return json(res, 409, { error: 'request refused', reason: 'post the problem text as "original"' });
         // Derive and validate before looking up a receipt, including the signed-in owner.
         const eventBody = input.quest ? fromQuest(input.quest, session.person) : checked(input);
+        guardStoredText(eventBody, session.person);
         const id = input.quest ? createHash('sha256').update(canonical({
           person: session.person, quest: input.quest,
         })).digest('hex') : randomBytes(24).toString('base64url');
@@ -764,6 +869,7 @@ export function createHandler({ auth, store, integrations, questModel = null, an
           questMemo: eventBody.questMemo, rules: CURRENT_RULES, at: new Date(clock()).toISOString() } : { type: 'checked', actor: session.person,
           at: new Date(clock()).toISOString(), ...eventBody },
         { idem: input.quest ? `quest:${id}` : randomUUID() });
+        checkSavedText(id, session.person, eventBody);
         return json(res, 201, { id, state: store.read(id) });
       }
       if (req.method === 'POST' && url.pathname === '/api/quest/model/preflight') {
@@ -799,6 +905,7 @@ export function createHandler({ auth, store, integrations, questModel = null, an
       if (req.method === 'POST' && send) {
         if (!exactKeys(input, ['spec_hash', 'estimate']) || !hex(input.spec_hash)
           || (input.estimate !== undefined && !text(input.estimate, 2000))) return json(res, 409, { error: 'request refused' });
+        guardStoredText(input.estimate, session.person);
         const events = store.events(send[1]); const first = events[0];
         const spec = events.find(event => event.type === 'specced' && event.body_hash === input.spec_hash);
         const see = events.filter(event => event.type === 'revised').at(-1)?.text || first?.original;
@@ -843,6 +950,7 @@ export function createHandler({ auth, store, integrations, questModel = null, an
       if (req.method === 'POST' && transferRequest) {
         if (store.readScope(transferRequest[1]) && !readable(transferRequest[1])) return json(res, 403, { error: 'request refused' });
         if (!exactKeys(input, ['reason']) || !text(input.reason, 2000)) return json(res, 409, { error: 'request refused' });
+        guardStoredText(input.reason, session.person);
         const { report, state, inactivity } = reconcileFor(transferRequest[1]);
         const eligibility = transferEligibility(report, inactivity, { person: session.person, steward: state.context.steward });
         if (!eligibility.allowed) return json(res, 409, { error: 'request refused', reason: eligibility.reason,
@@ -861,6 +969,7 @@ export function createHandler({ auth, store, integrations, questModel = null, an
           || (input.from !== undefined && (!input.from || !exactKeys(input.from, ['kind', 'hash', 'post_id'])
             || !['see', 'spec', 'artifact', 'snapshot'].includes(input.from.kind) || !hex(input.from.hash)
             || (input.from.kind === 'snapshot' ? !text(input.from.post_id, 160) : input.from.post_id !== undefined)))) return json(res, 409, { error: 'request refused' });
+        guardStoredText(input.reason, session.person);
         // A fork copies the SEE text, so it keeps the parent's audience: forking restricted work never widens who can read it.
         if (store.readScope(fork[1]) && !readable(fork[1])) return json(res, 403, { error: 'request refused' });
         const forkAudience = store.readScope(fork[1])?.audience || [];
@@ -885,6 +994,7 @@ export function createHandler({ auth, store, integrations, questModel = null, an
           || (input.source !== undefined && !hex(input.source))
           || (input.mode !== undefined && !['quoted', 'paraphrased'].includes(input.mode))
           || (input.scope !== undefined && !validScope(input.scope))) return json(res, 409, { error: 'request refused' });
+        guardStoredText({ instruction: input.instruction, scope: input.scope }, session.person);
         const context = store.read(steer[1]).context;
         const result = store.append(steer[1], { type: 'steered', actor: session.person, instruction: input.instruction, ...postBinding(req),
           ...(input.source ? { source: input.source, mode: input.mode || 'paraphrased' } : {}), approval: context.approval,
@@ -896,6 +1006,7 @@ export function createHandler({ auth, store, integrations, questModel = null, an
         if (!exactKeys(input, ['body_hash', 'ground', 'note']) || !hex(input.body_hash)
           || (input.ground !== undefined && !['privacy', 'legal', 'safety', 'customer or employee personal data'].includes(input.ground))
           || (input.note !== undefined && !text(input.note, 2000))) return json(res, 409, { error: 'request refused' });
+        guardStoredText(input.note, session.person);
         const copies = store.erase(erase[1], input.body_hash, session.person, new Date(clock()).toISOString(),
           input.ground ? { ground: input.ground, note: input.note } : {});
         return json(res, 201, { erased: input.body_hash, ...(copies && (copies.erased || copies.unreached) ? { fork_copies: copies } : {}) });
@@ -909,6 +1020,7 @@ export function createHandler({ auth, store, integrations, questModel = null, an
         if (html === null) return json(res, 404, { error: 'not found' });
         const modelOutput = store.events(artifact[1]).some(event =>
           event.type === 'tried' && event.artifact_hash === artifact[2] && event.model_output === true);
+        if (bundleServer && modelOutput) return json(res, 404, { error: 'not found' });
         res.writeHead(200, {
           'content-type': 'text/html; charset=utf-8',
           'cache-control': 'no-store',
@@ -971,6 +1083,7 @@ export function createHandler({ auth, store, integrations, questModel = null, an
         if (state.context.leash?.expiresAt && clock() >= Date.parse(state.context.leash.expiresAt)) throw refused('approval expired');
         if (killed(store)) throw refused('system stopped');
         if (state.context.rules === 3 && (req.headers['x-post-id'] !== state.context.activePost?.id || req.headers['x-post-version'] !== state.context.activePost?.version)) throw refused('frozen or superseded post');
+        guardStoredText(input.html, session.person);
         const hash = store.putArtifact(deliver[1], input.html);
         const run = auth.createToken('run', deliver[1]);
         const actor = createHash('sha256').update(run).digest('hex');
@@ -994,10 +1107,13 @@ export function createHandler({ auth, store, integrations, questModel = null, an
       if (!match) return json(res, 404, { error: 'not found' });
       // Reading or writing an existing item requires read access to it. A missing item falls through to its normal error.
       if (store.readScope(match[1]) && !readable(match[1])) return json(res, 403, { error: 'request refused' });
-      if (req.method === 'GET')
-        return json(res, 200, { state: store.read(match[1]), events: store.events(match[1]),
+      if (req.method === 'GET') {
+        const privacy = privacyView(match[1], store.events(match[1]), session.person, leader);
+        return json(res, 200, { state: store.read(match[1]), events: privacy.events,
+          privacy: privacy.status && { state: privacy.status.state, yours: privacy.canSee },
           spent_basis: 'state.context.spentMicros counts legacy charged events only',
           gateway_budget: meteringSummary(store, match[1]) });
+      }
       if (tooLarge(input)) return json(res, 413, { error: 'request too large' });
       if (store.eventCapReached(match[1], input.type)) return json(res, 429, { error: 'item is full' });
       if (Object.hasOwn(input, 'quest')) return json(res, 409, { error: 'request refused' });
@@ -1007,6 +1123,7 @@ export function createHandler({ auth, store, integrations, questModel = null, an
       if (input.type === 'approved' && !auth.hasStepup(sessionToken))
         return json(res, 403, { error: 'request refused' });
       if (!validEvent(input)) return json(res, 409, { error: 'request refused' });
+      guardStoredText(input, session.person);
       if (['returned', 'not_built'].includes(input.type) && store.read(match[1]).context.rules >= 3)
         throw refused('legacy decision type unavailable for current rules');
       if (input.type === 'specced' && store.read(match[1]).context.rules >= 2) input = { ...input, scope: input.scope || emptyScope() };
@@ -1048,19 +1165,26 @@ export function createHandler({ auth, store, integrations, questModel = null, an
           return json(res, 409, { error: state.rules === 3 ? 'frozen or superseded post' : 'request refused' });
         }
       }
+      // Open demo: ask before the step-up is spent, so a rested demo costs the visitor nothing. A build needs room in this
+      // visitor's and this network's daily share, and in the global per-hour build rate.
+      if (input.type === 'approved' && guest && !openDemo.buildAllowed(session.person).ok) throw budgetError('open demo is resting');
       if (input.type === 'approved') {
         if (!auth.useStepup(sessionToken)) return json(res, 403, { error: 'request refused' });
       }
-      return json(
-        res,
-        201,
-        store.append(
-          match[1],
-          { ...input, actor: session.person, at: eventAt, ...postBinding(req) },
-          { expectedSeq: input.expected_seq, idem: req.headers['idempotency-key'] || randomUUID() },
-        ),
+      const appended = store.append(
+        match[1],
+        { ...input, actor: session.person, at: eventAt, ...postBinding(req) },
+        { expectedSeq: input.expected_seq, idem: req.headers['idempotency-key'] || randomUUID() },
       );
+      checkSavedText(match[1], session.person, input);
+      if (input.type === 'approved' && guest) openDemo.recordBuild(session.person);
+      return json(res, 201, appended);
     } catch (error) {
+      if (error instanceof PrivacyHold) {
+        const hold = error.hold;
+        return json(res, 409, { error: 'privacy_hold', hold: { hold_id: hold.hold_id, categories: hold.categories,
+          spans: hold.spans.map(span => ({ category: span.category, preview: span.preview })), confirmable: hold.confirmable } });
+      }
       // Each status comes from the error's kind, never from its message.
       const kind = kindOf(error);
       if (kind === 'busy') {
@@ -1069,7 +1193,8 @@ export function createHandler({ auth, store, integrations, questModel = null, an
       }
       if (kind === 'too_large') return json(res, 413, { error: 'request too large' });
       // The AI budget or a per-person AI limit. Say so plainly; the reason string stays internal.
-      if (kind === 'budget') return json(res, 429, { error: budgetSentence(error.message) || 'AI is not available right now.', code: 'ai_budget' });
+      // A visitor in the open demo is told the demo is resting, in the same calm words, for any budget refusal.
+      if (kind === 'budget') return json(res, 429, { error: budgetSentence(error.message) || 'AI is not available right now.', code: openDemo?.cohortOf(context.person) ? 'demo_resting' : budgetCode(error.message) });
       if (kind === 'refused') return json(res, 409, { error: error.message === 'frozen or superseded post' ? error.message : 'request refused' });
       if (kind === 'invalid') return json(res, 400, { error: 'request refused' });
       // A plain error is a defect. The client gets the request ID to quote; the stack goes to the log.
@@ -1102,6 +1227,7 @@ export function createServerFor({ tls = null, env = process.env, databasePath = 
   // The product server writes its request and sign-in lines to stderr. Tests pass their own sink.
   const metricsEnv = env.SSS_METRICS_TOKEN_ENV;
   const handler = createHandler({ log: line => process.stderr.write(`${line}\n`), metricsToken: metricsEnv ? env[metricsEnv] : null,
+    privacyScreen: deps.privacyScreen ?? screenFromEnv(env),
     databaseSize: () => { try { return databasePath ? statSync(databasePath).size : 0; } catch { return 0; } }, auditLog, ...deps });
   // Direct HTTPS uses the certificate pair from serveSettings. Without it the listener is plain HTTP.
   const server = tls ? createTlsServer({ cert: tls.cert, key: tls.key }, handler) : createServer(handler);

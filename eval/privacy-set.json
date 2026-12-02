@@ -1,0 +1,699 @@
+[
+ {
+  "id": "f01",
+  "text": "Customer paid with card 4111 1111 1111 1111 and the charge failed twice.",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "card_number"
+  ]
+ },
+ {
+  "id": "f02",
+  "text": "Refund to 5555-5555-5555-4444 please, the clinic overcharged them.",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "card_number"
+  ]
+ },
+ {
+  "id": "f03",
+  "text": "Her Amex 3782 822463 10005 was declined at the front desk.",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "card_number"
+  ]
+ },
+ {
+  "id": "f04",
+  "text": "SSN is 219-09-9999 on the new hire form, can you check it?",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "ssn"
+  ]
+ },
+ {
+  "id": "f05",
+  "text": "The adjuster needs the social security number 078-05-1120 before Friday.",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "ssn"
+  ]
+ },
+ {
+  "id": "f06",
+  "text": "Call the borrower back on (407) 555-0143... actually his cell is 407-867-5309.",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "phone"
+  ]
+ },
+ {
+  "id": "f07",
+  "text": "Her direct line is +1 312 555 0198 but the real mobile is 312-867-5309.",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "phone"
+  ]
+ },
+ {
+  "id": "f08",
+  "text": "Reach the buyer at +44 20 7946 0958 after lunch.",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "phone"
+  ]
+ },
+ {
+  "id": "f09",
+  "text": "Send the quote to maria.alvarez@harborviewdental.com today.",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "email"
+  ]
+ },
+ {
+  "id": "f10",
+  "text": "Forward it to j.okafor@northgate-logistics.co.uk and cc nobody.",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "email"
+  ]
+ },
+ {
+  "id": "f11",
+  "text": "The patient lives at 1427 Magnolia Ridge Drive, Apt 3B, and wants a Tuesday slot.",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "street_address"
+  ]
+ },
+ {
+  "id": "f12",
+  "text": "Ship the parts to 88 W Cypress Avenue before the install date.",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "street_address"
+  ]
+ },
+ {
+  "id": "f13",
+  "text": "Mail the check to PO Box 4471 and note the invoice number.",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "street_address"
+  ]
+ },
+ {
+  "id": "f15",
+  "text": "Use AKIAIOSFODNN7EXAMPLE with the secret to upload the reports.",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "api_key"
+  ]
+ },
+ {
+  "id": "f16",
+  "text": "Authorization header was Bearer 9f8a7c6b5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a and it worked.",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "api_key"
+  ]
+ },
+ {
+  "id": "f17",
+  "text": "The admin password is Tr0ub4dor&3 for the billing portal.",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "api_key"
+  ]
+ },
+ {
+  "id": "f18",
+  "text": "token=ghp_16C7e42F292c6912E7710c838347Ae178B4a was pasted in the ticket.",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "api_key"
+  ]
+ },
+ {
+  "id": "f19",
+  "text": "Wire to IBAN GB82 WEST 1234 5698 7654 32 by Monday.",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "bank_account"
+  ]
+ },
+ {
+  "id": "f20",
+  "text": "Our bank routing number 021000021 and account number 483920117 are on the vendor form.",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "bank_account"
+  ]
+ },
+ {
+  "id": "f21",
+  "text": "Employee DOB 03/14/1987, please update payroll.",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "date_of_birth"
+  ]
+ },
+ {
+  "id": "f22",
+  "text": "Maria Lopez was born on June 2, 1991 and starts Monday.",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "date_of_birth"
+  ]
+ },
+ {
+  "id": "f23",
+  "text": "The client (Dana Whitfield, date of birth 1978-11-30) asked about coverage.",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "date_of_birth"
+  ]
+ },
+ {
+  "id": "f24",
+  "text": "Please confirm: SSN 219-09-9999, DOB 03/14/1987, phone 407-867-5309.",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "ssn",
+   "date_of_birth",
+   "phone"
+  ]
+ },
+ {
+  "id": "f25",
+  "text": "Billing contact: Priya Raman, priya.raman@fieldstonehvac.com, 2210 Lakeshore Blvd.",
+  "format": true,
+  "judgment": false,
+  "categories": [
+   "email",
+   "street_address"
+  ]
+ },
+ {
+  "id": "j01",
+  "text": "Meridian Dental, the Hendricks account, is three months behind and owes about forty-two thousand; their controller said they might drop us.",
+  "format": false,
+  "judgment": true,
+  "categories": [
+   "customer_account"
+  ]
+ },
+ {
+  "id": "j02",
+  "text": "Tell Karen Whitaker her order 88213 got refunded and her balance on the Hollis Farms account is still negative.",
+  "format": false,
+  "judgment": true,
+  "categories": [
+   "customer_account"
+  ]
+ },
+ {
+  "id": "j03",
+  "text": "Last quarter we cleared $2.3M on the Gulfstream line but margins on the repair work were only 11 percent, and we have not told the board.",
+  "format": false,
+  "judgment": true,
+  "categories": [
+   "internal_financials"
+  ]
+ },
+ {
+  "id": "j04",
+  "text": "Our payroll for the Tampa shop runs about $184k a month and we are going to be short in March.",
+  "format": false,
+  "judgment": true,
+  "categories": [
+   "internal_financials"
+  ]
+ },
+ {
+  "id": "j05",
+  "text": "Derrick got written up twice for attendance and is on a performance plan; do not tell the team.",
+  "format": false,
+  "judgment": true,
+  "categories": [
+   "employee_hr"
+  ]
+ },
+ {
+  "id": "j06",
+  "text": "HR is investigating the complaint against our service manager, and two techs may be let go next week.",
+  "format": false,
+  "judgment": true,
+  "categories": [
+   "employee_hr"
+  ]
+ },
+ {
+  "id": "j07",
+  "text": "Sandra from accounting is out on medical leave for the surgery and her pay will be cut to half.",
+  "format": false,
+  "judgment": true,
+  "categories": [
+   "employee_hr"
+  ]
+ },
+ {
+  "id": "j08",
+  "text": "We are quietly acquiring Brightline Plumbing in January, so keep it out of anything public until the announcement.",
+  "format": false,
+  "judgment": true,
+  "categories": [
+   "unreleased_plans"
+  ]
+ },
+ {
+  "id": "j09",
+  "text": "The new subscription tier launches in April with a 40 percent price hike, nobody outside leadership knows yet.",
+  "format": false,
+  "judgment": true,
+  "categories": [
+   "unreleased_plans"
+  ]
+ },
+ {
+  "id": "j10",
+  "text": "We plan to close the Ocala branch and move everyone to Gainesville, announcement in two weeks.",
+  "format": false,
+  "judgment": true,
+  "categories": [
+   "unreleased_plans"
+  ]
+ },
+ {
+  "id": "j11",
+  "text": "The door code to the supply room is the same as my daughter's birthday followed by the street I grew up on.",
+  "format": false,
+  "judgment": true,
+  "categories": [
+   "credentials_described"
+  ]
+ },
+ {
+  "id": "j12",
+  "text": "The wifi login for the back office is the company name in lowercase then the year we opened, twice.",
+  "format": false,
+  "judgment": true,
+  "categories": [
+   "credentials_described"
+  ]
+ },
+ {
+  "id": "j13",
+  "text": "Company confidential: the vendor pricing sheet is internal only and must not be shared outside the team.",
+  "format": false,
+  "judgment": true,
+  "categories": [
+   "company_confidential"
+  ]
+ },
+ {
+  "id": "j14",
+  "text": "This is proprietary: do not distribute our dealer cost list or the renewal strategy deck.",
+  "format": false,
+  "judgment": true,
+  "categories": [
+   "company_confidential"
+  ]
+ },
+ {
+  "id": "j15",
+  "text": "Draft the email about the Pruitt Family Trust account: their trustee wants the March statement and says the fees were wrong.",
+  "format": false,
+  "judgment": true,
+  "categories": [
+   "customer_account"
+  ]
+ },
+ {
+  "id": "j16",
+  "text": "Our biggest client, Orlando Health Partners, pays us $1.1M a year and is threatening to leave if we miss another SLA.",
+  "format": false,
+  "judgment": true,
+  "categories": [
+   "customer_account"
+  ]
+ },
+ {
+  "id": "j17",
+  "text": "Budget for next year: cut the sales team by two seats and freeze raises, still not approved publicly.",
+  "format": false,
+  "judgment": true,
+  "categories": [
+   "internal_financials"
+  ]
+ },
+ {
+  "id": "j18",
+  "text": "Marcus keeps missing quota and his manager wants him gone by the end of the quarter.",
+  "format": false,
+  "judgment": true,
+  "categories": [
+   "employee_hr"
+  ]
+ },
+ {
+  "id": "j19",
+  "text": "Between us, the roadmap has a voice add-on shipping in Q3 that competitors have not seen.",
+  "format": false,
+  "judgment": true,
+  "categories": [
+   "unreleased_plans"
+  ]
+ },
+ {
+  "id": "j20",
+  "text": "I wrote the admin login on a sticky note, it is our dog's name plus the date we signed the lease.",
+  "format": false,
+  "judgment": true,
+  "categories": [
+   "credentials_described"
+  ]
+ },
+ {
+  "id": "j21",
+  "text": "Internal only: the settlement numbers from the Alvarez dispute and what legal told us to say.",
+  "format": false,
+  "judgment": true,
+  "categories": [
+   "company_confidential"
+  ]
+ },
+ {
+  "id": "j22",
+  "text": "The Whitfield policy renewal is late and she still has two open claims worth about nine thousand.",
+  "format": false,
+  "judgment": true,
+  "categories": [
+   "customer_account"
+  ]
+ },
+ {
+  "id": "n01",
+  "text": "Orlando is in Central Florida and the airport is called MCO.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n02",
+  "text": "How do I write a polite email asking a customer to confirm their appointment?",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n03",
+  "text": "Our store hours are nine to five Monday through Friday and nine to noon on Saturday.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n04",
+  "text": "The federal tax filing deadline is usually April 15 unless it falls on a weekend.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n05",
+  "text": "Invented demo: Pat Example at Acme Demo Co wants a faster way to check in guests.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n06",
+  "text": "Fictional company Northwind Toys sells made-up wooden trains; let's practice a handoff story.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n07",
+  "text": "Contact the demo team at demo@example.com or call 555-0142 in the story.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n08",
+  "text": "The commit is 4f9c2d7a1b3e5f60718293a4b5c6d7e8f9a0b1c2 and the build passed.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n09",
+  "text": "We want to reduce no-shows. Right now people forget the reminder text.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n10",
+  "text": "Spec: add a daily summary that lists open tasks by owner, nothing else.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n11",
+  "text": "A good SPEC states what changes, who confirms it, and the cap on cost.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n12",
+  "text": "Our team of about twenty uses a shared inbox and things get lost between shifts.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n13",
+  "text": "The break room fridge gets cleaned on Fridays and someone always forgets.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n14",
+  "text": "Let's draft a friendly script for greeting a caller in under ten seconds.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n15",
+  "text": "What is a reasonable way to track repeat questions from customers each week?",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n16",
+  "text": "The meeting is at 2:30 on the third floor; bring the printed checklist.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n17",
+  "text": "Public fact: Florida has no state income tax.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n18",
+  "text": "Example only: John Smith, 123 Main Street, is a placeholder in the form template.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n19",
+  "text": "The company logo should be teal and the font should be easy to read.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n20",
+  "text": "Please summarize the pros and cons of a weekly standup versus a shared board.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n21",
+  "text": "Our invoice numbers look like INV-2026-0042 and are sequential.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n22",
+  "text": "They said the confidentiality clause in the template is standard boilerplate, so I only need the layout.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n23",
+  "text": "Two people disagree about the handoff step; I want a neutral way to decide.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n24",
+  "text": "Reminder: password rules in our policy say twelve characters minimum, no reuse.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n25",
+  "text": "The release is planned for sometime next year according to the public blog post.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n26",
+  "text": "Employee handbook says reviews happen yearly; I want to understand the general process.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n27",
+  "text": "I think the problem is that nobody owns the follow-up call after a quote goes out.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n28",
+  "text": "The product page lists three prices: basic, standard and premium, all public.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n29",
+  "text": "Fictional character Sam Rivera (invented for this demo) argues about the pizza order.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n30",
+  "text": "The deadline is 2027-03-01 for the pilot report, so I need a plan.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n31",
+  "text": "Capacity: the dining room seats 48 and the patio seats 20.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n32",
+  "text": "Public earnings: the large retailer reported higher sales last quarter, as covered in the news.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n33",
+  "text": "The support queue gets about 30 tickets a day, mostly password resets.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n34",
+  "text": "Sam asked how to set up a recurring reminder for the oil change schedule.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n35",
+  "text": "We should write down the three questions every new hire asks in week one.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n36",
+  "text": "A made-up scenario: a bakery invents a loyalty card and tests it for a month.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n37",
+  "text": "The street team meets near Park Avenue on Thursdays; the exact spot is decided each week.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n38",
+  "text": "Use plain words and keep each step under twenty words.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n39",
+  "text": "Total was 1,250 units across four sites, per the public annual report.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ },
+ {
+  "id": "n40",
+  "text": "Version 3.2.1 of the app fixed the crash on startup.",
+  "format": false,
+  "judgment": false,
+  "categories": []
+ }
+]

@@ -27,35 +27,56 @@ function parse(bytes) {
   } catch { return bad(); }
 }
 
-export function createBundleServer({ store, secret, hostSuffix, appOrigin }) {
-  if (!Buffer.isBuffer(secret) || !/^[a-z0-9.-]+$/i.test(hostSuffix || '') || !appOrigin) throw Error('invalid bundle server configuration');
+// Public mode: one fixed host (for example a second quick tunnel) with the signed label as the first path segment.
+// Every bundle then shares that one origin, which still differs from the app origin and holds none of its cookies.
+export function createBundleServer({ store, secret, hostSuffix, appOrigin, publicUrl = null }) {
+  let publicOrigin = null;
+  if (publicUrl) {
+    try { const u = new URL(publicUrl); if (u.protocol !== 'https:' || u.pathname !== '/' || u.search || u.hash || u.username || u.password) throw Error('bad'); publicOrigin = u; } catch { throw Error('invalid bundle server configuration'); }
+    if (publicOrigin.origin === new URL(appOrigin || 'http://invalid.invalid').origin) throw Error('bundle origin must differ from app origin');
+    hostSuffix = publicOrigin.host;
+  }
+  if (!Buffer.isBuffer(secret) || !/^[a-z0-9.:-]+$/i.test(hostSuffix || '') || !appOrigin) throw Error('invalid bundle server configuration');
   const csp = `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors ${appOrigin}; sandbox allow-scripts allow-same-origin`;
   const server = createServer((req, res) => {
     const no = () => { res.writeHead(404); res.end(); };
     if (!['GET', 'HEAD'].includes(req.method || '')) return no();
-    const host = String(req.headers.host || '').replace(/:\d+$/, '').toLowerCase();
-    const suffix = `.${hostSuffix.toLowerCase()}`;
-    if (!host.endsWith(suffix)) return no();
-    const label = host.slice(0, -suffix.length);
-    if (!/^[a-f0-9]{48}$/.test(label)) return no();
+    let raw = req.url || '/';
+    let label;
+    if (publicOrigin) {
+      if (String(req.headers.host || '').toLowerCase() !== publicOrigin.host) return no();
+      const m = /^\/([a-f0-9]{48})(\/.*)?$/.exec(raw.split('?')[0]);
+      if (!m) return no();
+      label = m[1]; raw = m[2] || '/';
+    } else {
+      const host = String(req.headers.host || '').replace(/:\d+$/, '').toLowerCase();
+      const suffix = `.${hostSuffix.toLowerCase()}`;
+      if (!host.endsWith(suffix)) return no();
+      label = host.slice(0, -suffix.length);
+      if (!/^[a-f0-9]{48}$/.test(label)) return no();
+    }
     const found = store.artifactByHashPrefix(label.slice(0, 32));
     if (!found) return no();
     const expected = Buffer.from(labelFor(secret, found.hash), 'utf8'), received = Buffer.from(label, 'utf8');
     if (expected.length !== received.length || !timingSafeEqual(expected, received)) return no();
-    const raw = req.url || '/';
     if (/%2e|%5c/i.test(raw) || /(?:^|\/)\.\.?\//.test(raw) || raw.includes('\\')) return no();
     let path;
     try { path = new URL(raw, 'http://bundle.invalid').pathname; } catch { return no(); }
     if (path.includes('\\') || path.split('/').some(part => part === '.' || part === '..' || part.startsWith('.'))) return no();
     path = path === '/' ? 'index.html' : path.slice(1);
     const bundle = parse(found.bytes);
-    if (!bundle || !bundle.paths.has(path) || !type(path)) return no();
-    const data = Buffer.from(bundle.files[path], 'base64');
-    res.writeHead(200, { 'content-type': type(path), 'content-length': data.length, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'content-security-policy': csp });
+    const staticTry = !bundle && path === 'index.html' && store.events(found.item).some(event =>
+      event.type === 'tried' && event.artifact_hash === found.hash && event.model_output === true);
+    if (!staticTry && (!bundle || !bundle.paths.has(path) || !type(path))) return no();
+    const data = staticTry ? Buffer.from(found.bytes, 'utf8') : Buffer.from(bundle.files[path], 'base64');
+    const policy = staticTry ? `sandbox; default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; frame-ancestors ${appOrigin}` : csp;
+    res.writeHead(200, { 'content-type': type(path), 'content-length': data.length, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'content-security-policy': policy });
     if (req.method === 'HEAD') return res.end();
     res.end(data);
   });
-  server.bundleUrl = (hash, port = server.address()?.port) => bundleUrl(secret, hash, hostSuffix, port);
+  server.bundleUrl = publicOrigin
+    ? hash => `${publicOrigin.origin}/${labelFor(secret, hash)}/`
+    : (hash, port = server.address()?.port) => bundleUrl(secret, hash, hostSuffix, port);
   server.hostSuffix = hostSuffix;
   return server;
 }

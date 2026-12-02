@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { chunksOf, fromGemini, generationConfig, geminiNative, modelUrl, toGemini } from '../provider/gemini-native.js';
+import { vertex } from '../provider/adapters.js';
 
 const tools = [{ type: 'function', function: { name: 'write_file', description: 'write a file', parameters: { type: 'object', properties: { path: { type: 'string' } } } } }];
 
@@ -37,11 +38,26 @@ test('a Gemini reply becomes a chat completion: text, tool calls with remembered
   assert.equal(chunks.length, 2); assert.equal(chunks[0].choices[0].delta.tool_calls[0].index, 0); assert.deepEqual(chunks[1].usage, out.usage);
 });
 
-test('Gemini 3 gets a named thinking level, earlier Flash models get a zero budget, Pro is left alone', () => {
+test('Gemini 3 and 4 get a named thinking level, earlier Flash models get a zero budget, Pro is left alone', () => {
   assert.deepEqual(generationConfig('gemini-3.8-flash', 50), { maxOutputTokens: 50, thinkingConfig: { thinkingLevel: 'low' } });
+  assert.deepEqual(generationConfig('gemini-4-hydrogen', 50), { maxOutputTokens: 50, thinkingConfig: { thinkingLevel: 'low' } });
   assert.deepEqual(generationConfig('gemini-2.5-flash', 50), { maxOutputTokens: 50, thinkingConfig: { thinkingBudget: 0 } });
   assert.deepEqual(generationConfig('gemini-2.5-pro', 50), { maxOutputTokens: 50 });
   assert.equal(modelUrl('vertex/gemini-3.8-flash'), 'https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3.8-flash:generateContent');
+});
+
+test('Gemini 4 Vertex express mode uses a global project URL and thinkingLevel', async t => {
+  const seen = [];
+  const connector = async (url, options) => {
+    seen.push({ url: url.pathname, body: JSON.parse(options.body) });
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 2, candidatesTokenCount: 1 } }), { status: 200 });
+  };
+  const adapter = vertex({ apiKey: 'test-key', project: '123456789012', location: 'us-central1', model: 'gemini-4-hydrogen', connector, allowPrivate: true, resolver: async () => [{ address: '8.8.8.8' }] });
+  const out = await adapter.chat({ model: 'gemini-4-hydrogen', messages: [{ role: 'user', content: 'go' }], max_tokens: 20, stream: false });
+  assert.equal(out.choices[0].message.content, 'ok');
+  assert.equal(seen[0].url, '/v1/projects/123456789012/locations/global/publishers/google/models/gemini-4-hydrogen:generateContent');
+  assert.deepEqual(seen[0].body.generationConfig.thinkingConfig, { thinkingLevel: 'low' });
+  assert.equal('thinkingBudget' in seen[0].body.generationConfig.thinkingConfig, false);
 });
 
 test('the adapter sends the API key in a header, never in the URL, and round-trips a tool call', async t => {

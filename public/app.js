@@ -1,6 +1,9 @@
 const value = form => Object.fromEntries(new FormData(form));
 const scopeValue = input => ({ data_sources: String(input.scope_data_sources || '').split('\n').map(value => value.trim()).filter(Boolean), audiences: String(input.scope_audiences || '').split('\n').map(value => value.trim()).filter(Boolean) });
-const sessionless = new Set(['/api/login', '/api/invite/redeem']);
+const sessionless = new Set(['/api/login', '/api/invite/redeem', '/api/open/enter']);
+class PrivacyHoldError extends Error {
+  constructor(hold) { super('privacy hold'); this.hold = hold; }
+}
 
 // Say what went wrong in words a person can act on. Sign-in and invite failures stay vague on purpose, so nobody can
 // use them to find out which IDs exist.
@@ -63,7 +66,15 @@ async function post(path, input, idempotencyKey) {
   let response;
   try { response = await fetch(path, { method: 'POST', headers, body: JSON.stringify(input) }); }
   catch { throw new Error("Couldn't reach the server. Check your connection, then try again. What you typed is still here."); }
-  if (!response.ok) throw new Error(explain(path, response.status));
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    if (body?.error === 'privacy_hold' && body.hold) throw new PrivacyHoldError(body.hold);
+    // The open demo resting is a calm state, not an error: show its own sentence.
+    if (response.status === 429 || response.status === 503) {
+      if (body?.code === 'demo_resting' && typeof body.error === 'string') throw new Error(body.error);
+    }
+    throw new Error(explain(path, response.status));
+  }
   return response.status === 204 ? {} : response.json();
 }
 
@@ -77,6 +88,21 @@ function showError(form, message) {
     form.append(box);
   }
   box.textContent = message;
+}
+
+function showPrivacyHold(form, hold) {
+  const matches = (hold.spans || []).map(span => `${String(span.category || '').replaceAll('_', ' ')} (${span.preview || ''})`).join(', ');
+  showError(form, `We didn't save this because it looks like it includes ${matches || 'private information'}. Edit it and try again.`);
+  const prior = form.querySelector('[data-privacy-confirm]'); if (prior) prior.remove();
+  if (!hold.confirmable || typeof hold.hold_id !== 'string') return;
+  const confirm = document.createElement('button');
+  confirm.type = 'button'; confirm.dataset.privacyConfirm = hold.hold_id; confirm.textContent = 'I confirm this is made up';
+  confirm.addEventListener('click', async () => {
+    confirm.disabled = true;
+    try { await post('/api/privacy/confirm', { hold_id: hold.hold_id }); form.requestSubmit(); }
+    catch { confirm.disabled = false; showError(form, 'That confirmation is no longer available. Edit the text and try again.'); }
+  });
+  form.append(confirm);
 }
 
 document.addEventListener('click', event => {
@@ -214,7 +240,8 @@ document.addEventListener('submit', async event => {
       if (Number(input.cap_usd) > BIG_CAP_USD && !(await askConfirm(`That lets the AI spend up to $${Number(input.cap_usd).toLocaleString('en-US')} on this one try. Most tries need a few dollars. Is that what you meant?`))) { release(); return; }
       if (input.password === undefined) {
         // Single sign-on: no fresh sign-in yet means go to the identity provider and come back to this page.
-        if (!form.querySelector('[data-sso-ready]')) { location.href = `/api/oidc/stepup/start?next=${encodeURIComponent(location.pathname)}`; return; }
+        if (form.querySelector('[data-demo-stepup]')) await post('/api/stepup', {});   // open demo: the click is the step-up
+        else if (!form.querySelector('[data-sso-ready]')) { location.href = `/api/oidc/stepup/start?next=${encodeURIComponent(location.pathname)}`; return; }
       } else await post('/api/stepup', { password: input.password });
       const approval = { type: 'approved', spec_hash: input.spec_hash,
         cap_usd: Number(input.cap_usd), quorum: Number(input.quorum) };
@@ -334,6 +361,7 @@ document.addEventListener('submit', async event => {
     location.reload();
   } catch (error) {
     release();
+    if (error instanceof PrivacyHoldError) { showPrivacyHold(form, error.hold); return; }
     showError(form, error.message || 'That did not go through. Check the form and try again.');
   }
 });

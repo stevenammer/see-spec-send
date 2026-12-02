@@ -13,10 +13,11 @@ const seal = row => { const { seal: ignored, ...body } = row; return hash(canoni
 // Operator-created only. Nothing constructs this gateway by default, so a local
 // Investigate run remains sources-only until an operator deliberately enables it.
 export class AnalysisGateway {
-  constructor(ledger, provider, { clock = Date.now } = {}) { demand(typeof provider === 'function', 'analysis provider required'); this.ledger = ledger; this.db = ledger.db; this.provider = provider; this.clock = clock; }
+  constructor(ledger, provider, { clock = Date.now, screen } = {}) { this.screen = screen; demand(typeof provider === 'function', 'analysis provider required'); this.ledger = ledger; this.db = ledger.db; this.provider = provider; this.clock = clock; }
   receipts() { return this.db.prepare('SELECT * FROM gateway_analysis_receipts ORDER BY id').all().map(row => { demand(row.seal === seal(row), 'corrupt analysis receipt'); return row; }); }
   async ask(person, idem, promptPackage) {
     demand(typeof person === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(person), 'invalid analysis person');
+    if (this.screen) await this.screen.guard(JSON.stringify(promptPackage));
     const input = JSON.stringify(promptPackage), policy = this.ledger.policy(), outputLimit = Math.min(ANALYSIS_LIMITS.output_tokens, policy.output_tokens);
     // The kill switch stops this lane too, like every other one.
     limit(!killed(this.ledger.store), 'stopped run'); limit(policy.enabled, 'gateway disabled');
@@ -26,6 +27,8 @@ export class AnalysisGateway {
     const inputBound = Buffer.byteLength(input) + this.ledger.rate.framing_tokens;
     const worst = this.ledger.cost({ input_bound: inputBound, output_bound: outputLimit, rate: canonical(this.ledger.rate) }, { input_tokens: inputBound, output_tokens: outputLimit });
     limit(mine.reduce((n, row) => n + row.charged_micros, 0) + worst <= ANALYSIS_LIMITS.person_day_micros, 'analysis daily budget exceeded');
+    if (policy.person_day_micros !== undefined) limit(this.ledger.personDayMicros(person, day) + worst <= policy.person_day_micros, 'person daily cap exceeded');
+    this.ledger.openDoorCheck(person, day, worst, policy, { fail: limit });
     const metered = this.ledger.allMeteredReceipts();
     limit(metered.reduce((n, row) => n + row.charged_micros, 0) + worst <= policy.global_micros, 'global cap exceeded');
     limit(metered.filter(row => row.day === day).reduce((n, row) => n + row.charged_micros, 0) + worst <= policy.day_micros, 'day cap exceeded');

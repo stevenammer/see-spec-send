@@ -16,8 +16,8 @@ const seal = row => { const { seal: _seal, ...body } = row; return digest(canoni
 // Quest is deliberately separate from a build run, but uses the same policy and
 // accounting currency.  It has no unmetered provider seam.
 export class QuestGateway {
-  constructor(ledger, provider, { clock = Date.now } = {}) {
-    demand(typeof provider === 'function', 'Quest provider required');
+  constructor(ledger, provider, { clock = Date.now, screen } = {}) {
+    demand(typeof provider === 'function', 'Quest provider required'); this.screen = screen;
     this.ledger = ledger; this.store = ledger.store; this.db = ledger.db; this.provider = provider; this.clock = clock;
   }
 
@@ -54,6 +54,8 @@ export class QuestGateway {
       demand(integer(worst), 'unsafe accounting integer');
       const sum = rows => rows.reduce((total, row) => total + row.charged_micros, 0);
       limit(sum(mine) + worst <= QUEST_LIMITS.person_day_micros, 'person daily budget exceeded');
+      if (policy.person_day_micros !== undefined) limit(this.ledger.personDayMicros(person, day) + worst <= policy.person_day_micros, 'person daily cap exceeded');
+      this.ledger.openDoorCheck(person, day, worst, policy, { fail: limit });
       const combined = this.ledger.receipts().concat(all, this.ledger.effortReceipts(), this.ledger.analysisReceipts());
       limit(sum(combined) + worst <= policy.global_micros, 'global cap exceeded');
       limit(sum(combined.filter(row => row.day === day)) + worst <= policy.day_micros, 'day cap exceeded');
@@ -74,6 +76,7 @@ export class QuestGateway {
   }
 
   async call(person, idem = randomUUID(), input) {
+    if (this.screen) await this.screen.guard(String(input?.input ?? ''), { person });
     const { row, fresh } = this.reserve(person, idem, input);
     if (!fresh) return this.outcome(row);
     this.update(row, { state: 'dispatched' });

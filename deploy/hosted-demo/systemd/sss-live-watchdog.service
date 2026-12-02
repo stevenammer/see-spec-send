@@ -1,0 +1,26 @@
+# Live lane: the watchdog. Every 15 seconds it sets the kill latch if the worker heartbeat is stale, a run overstays, or the
+# money ledger fails its own check or shows spend over a cap (--ledger-guard). It never clears the latch; only the owner does.
+[Unit]
+Description=See Spec Send live lane: watchdog and ledger guard
+After=docker.service
+PartOf=sss-live.target
+
+[Service]
+Type=simple
+User=sss
+Group=sss
+SupplementaryGroups=docker
+WorkingDirectory=/opt/see-spec-send
+Environment=SSS_DB=/var/lib/sss-live/sss.db
+Environment=DOCKER_CONFIG=/var/lib/sss-live/.docker
+ExecStart=/bin/sh -c 'while true; do /opt/node/bin/node /opt/see-spec-send/cli.js watchdog --ledger-guard; sleep 15; done'
+Restart=always
+RestartSec=5
+ReadWritePaths=/var/lib/sss-live
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=sss-live.target

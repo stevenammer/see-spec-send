@@ -11,6 +11,11 @@
   font-size: 1rem;
 }
 
+.open-bar, .open-door, .open-resting { margin: 0 0 1rem; padding: .75rem 1rem; background: #fff3bf; color: #17212b; border: 2px solid #17212b; border-radius: 6px; }
+.open-door { background: var(--accent-soft, #e9f1f9); color: var(--ink, #17212b); border-color: var(--line-strong, #17212b); }
+.open-seats { display: flex; flex-wrap: wrap; gap: .5rem; }
+.open-seats form { margin: 0; }
+.open-seats button[aria-current] { font-weight: 700; text-decoration: underline; }
 :root {
   --bg: #ffffff;
   --surface: #f5f7f9;

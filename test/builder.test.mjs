@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { staticHtmlFromModel, validateHtml, SYSTEM_PROMPT } from '../worker/builder/index.js';
+import { staticHtmlFromModel, validateHtml, SYSTEM_PROMPT, gatewayResponse } from '../worker/builder/index.js';
 
 test('builder strips only surrounding markdown or commentary and still rejects unsafe model text', () => {
   const page = '<!doctype html><html><head><title>Try</title></head><body>ok</body></html>';
@@ -20,4 +20,8 @@ test('validation accepts the uppercase doctype that real models write, and still
   const page = '<!DOCTYPE html><html><head><title>t</title><style>h1{color:#333}</style></head><body><h1>t</h1></body></html>';
   assert.equal(validateHtml(staticHtmlFromModel(`Here:\n${page}`)), page);
   assert.throws(() => validateHtml('<html><body>no doctype</body></html>'), /not static HTML/);
+});
+
+test('a gateway policy refusal retains its safe machine reason for the builder', () => {
+  assert.throws(() => gatewayResponse(402, { error: 'gateway refused request', reason: 'output_token_limit' }), error => error.message === 'gateway refused request (output_token_limit)' && error.refusalReason === 'output_token_limit');
 });

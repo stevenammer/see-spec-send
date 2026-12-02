@@ -14,5 +14,6 @@ deploy/hosted-demo/demo.env
 
 # Quick-tunnel variant
 deploy/hosted-demo/tunnel-url.txt
+deploy/hosted-demo/bundle-url.txt
 deploy/hosted-demo/.demo.lock
 deploy/hosted-demo/backups/

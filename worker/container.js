@@ -56,7 +56,7 @@ export function pinnedImage(file = new URL('./builder-image.digest', import.meta
 // builder, so the socket is the sole model-text channel and is not a general egress path.
 export class ContainerAdapter {
   constructor(store, { docker = new DockerCli(), ledger = new Ledger(store), root = null,
-    gatewaySocket = null, gatewayModel = null, providerName = null, providerOrg = 'default', providerEnv = process.env, imageFile, wallMs = 30_000, now = Date.now, command = ['node', '/builder/index.js'] } = {}) {
+    gatewaySocket = null, gatewayModel = null, maxOutputTokens = null, providerName = null, providerOrg = 'default', providerEnv = process.env, imageFile, wallMs = 30_000, now = Date.now, command = ['node', '/builder/index.js'] } = {}) {
     this.store = store; this.db = store.db; this.docker = docker; this.ledger = ledger; this.now = now;
     this.externalStart = true;
     this.modelOutput = true;
@@ -69,13 +69,15 @@ export class ContainerAdapter {
     if (configured && !provider) throw Error('configured provider is not enabled');
     this.gatewayModel = gatewayModel || provider?.model || 'fixture:text-v1';
     this.command = command;
+    if (maxOutputTokens !== null && !(Number.isSafeInteger(maxOutputTokens) && maxOutputTokens >= 1 && maxOutputTokens <= 16_384)) throw Error('builder output tokens must be a whole number from 1 through 16384');
+    this.maxOutputTokens = maxOutputTokens;
     this.image = pinnedImage(imageFile);
   }
 
   paths(id) {
     if (!validId(id)) throw Error('invalid stable run id');
     const root = join(this.root, id);
-    return { root, spec: join(root, 'spec.json'), out: join(root, 'out'), html: join(root, 'out', 'try.html') };
+    return { root, spec: join(root, 'spec.json'), out: join(root, 'out'), html: join(root, 'out', 'try.html'), outcome: join(root, 'out', 'outcome.json') };
   }
   name(id) { return `sss-builder-${id.slice(0, 24)}`; }
   row(id) { return this.db.prepare('SELECT * FROM container_jobs WHERE id=?').get(id); }
@@ -108,7 +110,9 @@ export class ContainerAdapter {
       '--mount', `type=bind,src=${builder},dst=/builder,readonly`,
       '--mount', `type=bind,src=${this.gatewaySocket},dst=/gateway/gateway.sock,readonly`,
       '--env', 'SSS_GATEWAY_SOCKET=/gateway/gateway.sock', '--env', 'SSS_GATEWAY_TOKEN', // value comes from docker's own environment
+      '--env', 'SSS_BUILDER_OUTCOME_PATH=/out/outcome.json',
       '--env', `SSS_GATEWAY_MODEL=${this.gatewayModel}`,
+      ...(this.maxOutputTokens === null ? [] : ['--env', `SSS_BUILDER_MAX_OUTPUT=${this.maxOutputTokens}`]),
       this.image, ...this.command];
   }
   // The deadline also runs inside the container: if the worker dies, the build is killed there on its own.
@@ -165,7 +169,12 @@ export class ContainerAdapter {
         try { const html = validateHtml(readApprovedOutput(row.output_path)); this.disarm(id); this.revoke(row); this.update(id, 'ready'); return { state: 'ready', html }; }
         catch { /* terminal failure below */ }
       }
-      this.disarm(id); this.revoke(row); this.update(id, 'failed', 'container exited without a valid artifact'); return { state: 'failed' };
+      let outcome = 'container exited without a valid artifact';
+      try {
+        const parsed = JSON.parse(readApprovedOutput(this.paths(id).outcome, 256));
+        if (parsed?.outcome === 'gateway_refused' && typeof parsed.reason === 'string' && /^[a-z_]{1,64}$/.test(parsed.reason)) outcome = `gateway refused request (${parsed.reason})`;
+      } catch { /* no trustworthy builder outcome */ }
+      this.disarm(id); this.revoke(row); this.update(id, 'failed', outcome); return { state: 'failed' };
     }
     return { state: 'running' };
   }

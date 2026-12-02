@@ -4,6 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../core/store.js';
+import { Ledger, fixturePolicy } from '../gateway/ledger.js';
 import { ContainerAdapter, DockerCli } from '../worker/container.js';
 import { main as cli } from '../cli.js';
 
@@ -50,6 +51,11 @@ test('the CLI worker and gateway commands refuse unsafe or incomplete input', as
   const out = []; const write = value => out.push(value);
   await cli(['init'], env, write);
   await assert.rejects(cli(['worker', '--builder', 'container', '--once'], env, write), /--gateway-socket/);
+  const socket = join(root, 'gateway.sock'); writeFileSync(socket, '');
+  const policyStore = new Store(file); const policy = new Ledger(policyStore);
+  policy.configure(fixturePolicy({ output_tokens: 1024 }));
+  policyStore.close();
+  await assert.rejects(cli(['worker', '--builder', 'container', '--gateway-socket', socket, '--builder-max-output', '8192', '--once'], env, write), /exceeds the stored gateway output token policy/);
   await assert.rejects(cli(['worker', '--builder', 'process', '--once'], env, write), /--builder must be fixture, container, opencode, claude-code, or codex/);
   await assert.rejects(cli(['gateway', 'serve', '--fixture'], env, write), /--socket/);
   const loose = join(root, 'loose'); mkdirSync(loose); chmodSync(loose, 0o777);
@@ -59,4 +65,10 @@ test('the CLI worker and gateway commands refuse unsafe or incomplete input', as
     { env: { ...process.env, ...env }, encoding: 'utf8', timeout: 8000 });
   assert.match(`${run.stdout}${run.stderr}`, /writable by others/);
   assert.notEqual(run.status, 0);
+});
+
+test('cached input pricing cannot exceed the full input price used for reservations', async () => {
+  const { priceRate } = await import('../gateway/ledger.js');
+  assert.throws(() => priceRate({ model: 'fixture', inputMicrosPerMillion: 100, outputMicrosPerMillion: 200, cachedInputMicrosPerMillion: 101 }), /invalid provider price/);
+  assert.equal(priceRate({ model: 'fixture', inputMicrosPerMillion: 100, outputMicrosPerMillion: 200, cachedInputMicrosPerMillion: 50 }).cached_input_micros_per_million, 50);
 });

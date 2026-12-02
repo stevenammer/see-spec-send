@@ -113,16 +113,16 @@ test('schema 24 upgrades to 25 with the SCIM tables, keeps people and sessions, 
   for (const table of ['scim_orgs', 'scim_tokens', 'scim_users', 'scim_groups', 'scim_group_members', 'oidc_links', 'idp_role_mappings', 'idp_role_grants', 'idp_claim_groups']) old.db.exec(`DROP TABLE ${table}`);
   old.db.exec('PRAGMA user_version=24');
   old.close();
-  assert.equal(SCHEMA_VERSION, 25);
+  assert.ok(SCHEMA_VERSION >= 25);
   const upgraded = new Store(file);
   try {
-    assert.equal(Number(upgraded.db.prepare('PRAGMA user_version').get().user_version), 25);
+    assert.equal(Number(upgraded.db.prepare('PRAGMA user_version').get().user_version), SCHEMA_VERSION);
     const tables = upgraded.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND (name LIKE 'scim_%' OR name LIKE 'idp_%' OR name='oidc_links') ORDER BY name").all().map(row => row.name);
     assert.deepEqual(tables, ['idp_claim_groups', 'idp_role_grants', 'idp_role_mappings', 'oidc_links', 'scim_group_members', 'scim_groups', 'scim_orgs', 'scim_tokens', 'scim_users']);
     assert.equal(upgraded.actor('fictional-person', '').leader, true);
     assert.equal(upgraded.db.prepare('SELECT count(*) AS n FROM sessions').get().n, 1);
   } finally { upgraded.close(); }
-  const backups = readdirSync(dir).filter(name => name.endsWith('.pre-v25.bak'));
+  const backups = readdirSync(dir).filter(name => name.endsWith(`.pre-v${SCHEMA_VERSION}.bak`));
   assert.equal(backups.length, 1);
   const copy = new DatabaseSync(join(dir, backups[0]), { readOnly: true });
   try { assert.equal(Number(copy.prepare('PRAGMA user_version').get().user_version), 24); } finally { copy.close(); }

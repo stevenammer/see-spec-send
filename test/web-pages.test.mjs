@@ -5,6 +5,7 @@ import { Store } from '../core/store.js';
 import { Auth } from '../app/auth.js';
 import { createHandler } from '../app/http.js';
 import { itemPage } from '../app/pages.js';
+import { fixture } from './helpers/gateway-fixture.mjs';
 
 const password = 'correct-horse-9-battery';
 const hash = 'a'.repeat(64);
@@ -26,6 +27,13 @@ test('the history names the person who delivered the try, never a token hash', (
   const page = itemPage(trying(), events, 'steven', false);
   assert.match(page, /nick delivered a try/);
   assert.doesNotMatch(page, new RegExp('f'.repeat(64)));
+});
+
+test('the SEE title masks every deterministic privacy format, including email', () => {
+  const page = itemPage({ ...trying(), state: 'SEEN' }, [{ type: 'posted', actor: 'nick', original: 'Email a.person@harborview.com or call 407-867-5309.' }], 'nick', false);
+  assert.match(page, /<title>Email \[email redacted\] or call \[phone redacted\]\.<\/title>/);
+  assert.match(page, /<h1 class="item-title">Email \[email redacted\] or call \[phone redacted\]\.<\/h1>/);
+  assert.doesNotMatch(page, /a\.person@harborview\.com|407-867-5309/);
 });
 
 test('everyone can see the try, but only people who may vote get the button', () => {
@@ -213,4 +221,57 @@ test('the list never exposes who said it helps, only how many', async () => {
   assert.doesNotMatch(JSON.stringify(entry), /steven|cleo/, 'no helper identity in the list');
   const page = await call(handler, 'GET', '/', undefined, await sign('nick'));
   assert.doesNotMatch(page.text, /steven|cleo/, 'the feed page shows no helper identity');
+});
+
+test('isolated static model frame retains the no-script sandbox', () => {
+  const page = itemPage({ ...trying(), bundleFrameUrl: 'http://static.localhost:9090/', bundleStatic: true },
+    [events[0], { ...events[1], model_output: true }], 'steven', false);
+  assert.match(page, /<iframe title="Playable try" sandbox="" referrerpolicy="no-referrer" src="http:\/\/static\.localhost:9090\/"/);
+});
+
+
+test('isolated try URL is issued only to readers and legacy delivery still works', async () => {
+  const f = fixture();
+  const auth = new Auth(f.store);
+  const priorBanner = process.env.SSS_DEMO_BANNER; process.env.SSS_DEMO_BANNER = '1';
+  try {
+    await auth.createUser('writer', password, false);
+    await auth.createUser('outside', password, false);
+    const artifact = f.store.putArtifact('item', '<!doctype html><h1>Example try</h1>');
+    f.store.append('item', { type: 'tried', actor: f.run.run_actor, approval: f.run.approval, spec_hash: f.run.spec_hash, iteration: 0, artifact_hash: artifact, model_output: true, at: new Date().toISOString() }, { idem: 'model-try' });
+    const bundleServer = { hostSuffix: 'localhost', bundleUrl: () => 'http://example.localhost:9090/' };
+    const options = { store: f.store, auth, secure: false, origin: 'http://127.0.0.1:8080', canRead: person => person === 'writer' };
+    const isolated = createHandler({ ...options, bundleServer });
+    const legacy = createHandler(options);
+    const sign = async id => {
+      const login = await call(isolated, 'POST', '/api/login', { id, password });
+      return { cookie: login.headers['set-cookie'].split(';')[0] };
+    };
+    const writer = await sign('writer'); const outside = await sign('outside');
+    const page = await call(isolated, 'GET', '/items/item', undefined, writer);
+    assert.match(page.text, /class="demo-banner"/, 'the notice survives the item page CSP widened for its isolated try');
+    assert.match(page.text, /sandbox="" referrerpolicy="no-referrer" src="http:\/\/example\.localhost:9090\/"/);
+    assert.match(page.headers['content-security-policy'], /frame-src http:\/\/example\.localhost:9090/);
+    const denied = await call(isolated, 'GET', '/items/item', undefined, outside);
+    assert.doesNotMatch(denied.text, /example\.localhost/);
+    const iframe = { ...writer, 'sec-fetch-dest': 'iframe' };
+    assert.equal((await call(isolated, 'GET', `/api/items/item/artifact/${artifact}`, undefined, iframe)).status, 404);
+    assert.equal((await call(legacy, 'GET', `/api/items/item/artifact/${artifact}`, undefined, iframe)).status, 200);
+  } finally { if (priorBanner === undefined) delete process.env.SSS_DEMO_BANNER; else process.env.SSS_DEMO_BANNER = priorBanner; f.store.close(); }
+});
+
+test('a try no model wrote gets no isolated frame and no bundle frame-src', async () => {
+  const f = fixture();
+  const auth = new Auth(f.store);
+  try {
+    await auth.createUser('writer', password, false);
+    const artifact = f.store.putArtifact('item', '<!doctype html><h1>Hand try</h1>');
+    f.store.append('item', { type: 'tried', actor: f.run.run_actor, approval: f.run.approval, spec_hash: f.run.spec_hash, iteration: 0, artifact_hash: artifact, at: new Date().toISOString() }, { idem: 'hand-try' });
+    const handler = createHandler({ store: f.store, auth, secure: false, origin: 'http://127.0.0.1:8080', canRead: () => true, bundleServer: { hostSuffix: 'localhost', bundleUrl: () => 'http://example.localhost:9090/' } });
+    const login = await call(handler, 'POST', '/api/login', { id: 'writer', password });
+    const page = await call(handler, 'GET', '/items/item', undefined, { cookie: login.headers['set-cookie'].split(';')[0] });
+    assert.equal(page.status, 200);
+    assert.doesNotMatch(page.text, /example\.localhost/);
+    assert.doesNotMatch(page.headers['content-security-policy'], /example\.localhost/);
+  } finally { f.store.close(); }
 });

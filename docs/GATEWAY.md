@@ -105,6 +105,8 @@ shared approval cap across all its iterations. A later legacy charge cannot cros
 and UTC-day caps cover build, Quest and Effort receipts together, including charged
 holds. They do not cover other ways an operator might spend money. Gateway access is not a financial cap on an external account.
 
+An optional policy key, `person_day_micros`, bounds what one person can spend (or hold) per UTC day across the builder, Quest, Effort and analysis lanes together. Builder spend is charged to the person who posted the item, not the leader who approved it. A request over it is refused with `person daily cap exceeded` before any provider call. Absent means no extra limit, which keeps every stored policy valid. The hosted live lane sets it ([DEPLOY_LIVE_DEMO.md](DEPLOY_LIVE_DEMO.md)).
+
 A successful response includes the stored output and `estimated_micros`.
 Settlement validates usage and computes exact integer micro-dollar estimates
 from the frozen rate. Missing, negative, fractional, excessive or malformed

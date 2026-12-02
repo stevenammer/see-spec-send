@@ -85,6 +85,19 @@ AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... \
 
 Results print one JSON line per run (calls, tokens, cost, what the host decided, what the judge found). `--rejudge FILE` re-judges saved builds without calling a model. `--debug-agent` writes the agent's own log for diagnosis.
 
+## Model race
+
+`scripts/builder-model-race.mjs` runs the first six fixtures above, records valid static output, the browser judge result, latency, input and output tokens, provider-reported cached input tokens, and a price from its reviewed per-model configuration. Its self-test never calls a provider.
+
+```sh
+npm run test:builder-model-race
+node scripts/builder-model-race.mjs --run --provider vertex --models gemini-3.5-flash-lite,gemini-3.5-flash,gemini-3.6-flash,gemini-3.8-flash,gemini-3.1-pro-preview,gemini-4-hydrogen,gemini-4-carbon,gemini-4-argon --runner node
+```
+
+For a live run, replace the runner with a small wrapper around `scripts/builder-eval.mjs --run` that emits its final JSON line and points at the already-running metered gateway. Do not put a key in this command. Vertex Gemini 4 requests use `--location global`, which produces `https://aiplatform.googleapis.com/v1/projects/PROJECT/locations/global/publishers/google/models/MODEL:generateContent`. Global has no regional hostname prefix. On Nov. 30, Argon returned quota status 429 and should be recorded as a refusal, not a page failure.
+
+The Gemini 4 global prices in the harness are Hydrogen $1.50 input and $7.50 output, Carbon $2 and $10, and Argon $2 and $10 per million tokens. Cached input is 5 percent of input price. Google's [Vertex pricing page](https://cloud.google.com/model-garden/pricing?hl=en_GB) is the source, reviewed Nov. 30, 2026.
+
 ## Third batch: harder tasks and prompt variants (Nov 18, 2026)
 
 Haiku had shipped every easy task, so more runs on them couldn't tell one prompt from another. I added four harder tasks, each judged in real Chrome with a hand-written good page the judge must pass and a deliberately broken page it must catch: split a bill to the cent (the extra cents go to the first people), a checklist that survives a reload, compare two email lists (case and spaces ignored, sorted, counted), and a due-date list that flags what's overdue and keeps tied dates in entry order.

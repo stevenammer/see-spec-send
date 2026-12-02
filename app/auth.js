@@ -399,6 +399,14 @@ export class Auth {
       .run(this.clock(), hash(value));
   }
 
+  // Open demo only: a visitor's click is the step-up. The seats are made-up people in a private cast, so there is no password to
+  // prove; the step-up stays single use and five minutes long, and only an open-demo session can ask for it this way.
+  demoStepup(value) {
+    const session = this.session(value);
+    if (!session || session.auth_method !== 'open-demo') throw invalid('step-up unavailable');
+    this.db.prepare('UPDATE sessions SET stepup=?,stepup_used=0 WHERE digest=?').run(this.clock(), hash(value));
+  }
+
   // Single sign-on step-up. Approving work needs fresh proof that the person is at the keyboard. For a password session that
   // is the password; for a single-sign-on session it is signing in again at the identity provider. The answer must come
   // back to the same browser and the same session, for the same person, with a sign-in time after we asked.

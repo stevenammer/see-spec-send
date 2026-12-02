@@ -1,0 +1,100 @@
+# Hosted demo, LIVE LANE: real model-built tries and real Effort replies, paid from the owner's Vertex credits.
+# Used instead of compose.yaml and compose.quicktunnel.yaml, never together with them. demo.sh picks it when demo.env
+# holds SSS_MODE=live. docs/DEPLOY_LIVE_DEMO.md has every step. Run from this folder.
+#
+# What is different from the fixture stack:
+#   - The database lives in a host directory (SSS_DATA_DIR, default /var/lib/sss-live), not a named volume, because the
+#     gateway, the worker and the watchdog run on the host under systemd (deploy/hosted-demo/systemd/sss-live-*.service)
+#     and open the same file. The worker must start builder containers through the host's Docker daemon, and the builder's
+#     bind mounts are host paths, so it can't be a container here without Docker-in-Docker path tricks.
+#   - The app has no model key and no provider flag. It only queues work. The key is in /etc/see-spec-send/gateway.env,
+#     readable by root and named only by the gateway unit.
+#   - There is no `worker` service here and no `--fixture` flag. Nothing in this file can reach a model provider.
+#   - The app and tools run as SSS_UID:SSS_GID, the host user that owns SSS_DATA_DIR and runs the host units.
+#
+# Why three containers share one network namespace: see compose.quicktunnel.yaml. Same reason, same shape.
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  netns:
+    # Byte-for-byte the same service as in compose.quicktunnel.yaml (user 1000:1000 is harmless: it only idles). Keeping it
+    # identical means switching between live and fixture mode never recreates this container or the tunnel, so the public
+    # address does not change.
+    <<: *hardened
+    image: sss-demo:local
+    user: "1000:1000"
+    entrypoint: ["node", "-e", "setInterval(() => {}, 1 << 30)"]
+    healthcheck: { disable: true }
+    mem_limit: 48m
+    cpus: 0.1
+    pids_limit: 16
+  app:
+    <<: *hardened
+    build: { context: ../.., dockerfile: Dockerfile }
+    image: sss-demo:local
+    network_mode: "service:netns"
+    user: "${SSS_UID:?set SSS_UID in demo.env}:${SSS_GID:?set SSS_GID in demo.env}"
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    volumes: ["${SSS_DATA_DIR:-/var/lib/sss-live}:/data"]
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 0.5
+    pids_limit: 128
+    environment:
+      SSS_DB: /data/sss.db
+      SSS_DEMO_BANNER: "1"
+      SSS_DEMO_LIVE: "1"
+      # Open demo (docs/OPEN_DEMO.md): "1" lets anyone start without an invite, inside the gateway policy's open-door limits. Set it in
+      # demo.env. The app refuses to start with it on and no open-door limits in the policy. Default "0": invites only, as before.
+      SSS_DEMO_OPEN: "${SSS_DEMO_OPEN:-0}"
+      # The app screens text at submit time with the deterministic format layer. It never calls a model, so it needs no
+      # model URL: "formats". The gateway unit runs its own screen for anything sent to a provider.
+      SSS_PRIVACY_SCREEN: "${SSS_APP_PRIVACY_SCREEN:-formats}"
+    # No --fixture, no --enable-effort, no provider flags: this process holds no key and calls no model.
+    # --bundle-port opens the isolated listener for model-built tries (static pages and bundles); --bundle-public-url is
+    # the second quick tunnel's address, a different origin from the app. Model-built tries are served only from there.
+    command: ["--origin", "${SSS_ORIGIN:-https://tunnel-not-ready.invalid}", "--bundle-port", "8081", "--bundle-public-url", "${SSS_BUNDLE_ORIGIN:-https://bundle-tunnel-not-ready.invalid}"]
+    depends_on: [netns]
+  cloudflared:
+    <<: *hardened
+    image: ${SSS_CLOUDFLARED_IMAGE:-cloudflare/cloudflared@sha256:e613aadbc2d9511785d2e67a86b0c8ac18dd63a3f9af0d06faf04cbfdcb35f2d}
+    network_mode: "service:netns"
+    command: ["tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:20241", "--url", "http://localhost:8080"]
+    tmpfs: ["/tmp:size=8m,mode=1777"]
+    mem_limit: 128m
+    cpus: 0.25
+    pids_limit: 64
+    depends_on: [netns]
+  cloudflared-bundle:
+    <<: *hardened
+    # Second quick tunnel, its own random trycloudflare host and therefore its own browser origin. It fronts only the
+    # bundle listener (port 8081), never the app. Metrics on 20242 so it does not clash with the first tunnel.
+    image: ${SSS_CLOUDFLARED_IMAGE:-cloudflare/cloudflared@sha256:e613aadbc2d9511785d2e67a86b0c8ac18dd63a3f9af0d06faf04cbfdcb35f2d}
+    network_mode: "service:netns"
+    command: ["tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:20242", "--url", "http://localhost:8081"]
+    tmpfs: ["/tmp:size=8m,mode=1777"]
+    mem_limit: 128m
+    cpus: 0.25
+    pids_limit: 64
+    depends_on: [netns]
+  # One-off tools (profile `tools`): reset, kill switch, invites, live-profile apply and verify. Never started by `up`.
+  tools:
+    <<: *hardened
+    profiles: ["tools"]
+    restart: "no"
+    healthcheck: { disable: true }
+    image: sss-demo:local
+    user: "${SSS_UID:?set SSS_UID in demo.env}:${SSS_GID:?set SSS_GID in demo.env}"
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    volumes:
+      - "${SSS_DATA_DIR:-/var/lib/sss-live}:/data"
+      - "${SSS_BACKUP_DIR:-./backups}:/backup"
+    environment: { SSS_DB: /data/sss.db }
+    entrypoint: ["node"]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64

@@ -2,12 +2,27 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { Ledger, rateWithSystemText } from './ledger.js';
 import { anthropicToChat, chatToAnthropic, errorBody, errorFor, streamTranslator } from './anthropic.js';
+import { messagesText } from '../provider/privacy.js';
 import { chatToResponse, errorBody as responsesErrorBody, errorFor as responsesErrorFor, responsesStream, responsesToChat } from './responses.js';
 
 const reply = (res, status, body) => {
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store',
     'content-security-policy': "default-src 'none'; frame-ancestors 'none'", 'x-content-type-options': 'nosniff' });
   res.end(JSON.stringify(body));
+};
+// Reasons are deliberately an allowlist. They help a caller distinguish a
+// policy refusal from bad model text without disclosing amounts or policy data.
+const refusalReason = error => {
+  const message = String(error?.message || '');
+  if (/output token limit/.test(message)) return 'output_token_limit';
+  if (/run token limit/.test(message)) return 'run_token_limit';
+  if (/run call limit/.test(message)) return 'run_call_limit';
+  if (/input limit/.test(message)) return 'input_limit';
+  if (/response limit/.test(message)) return 'response_limit';
+  if (/cap exceeded/.test(message)) return 'spend_cap';
+  if (/concurrency/.test(message)) return 'concurrency_limit';
+  if (/stopped|stale|capability/.test(message)) return 'authorization';
+  return 'refused';
 };
 async function body(req, limit) {
   const chunks = [];
@@ -55,14 +70,21 @@ function validateChat(raw, ledger) {
   return { request, input: proxyInput(request) };
 }
 
+// What the sender may see about a hold: categories, counts, positions and a masked preview. Never the raw text.
+export const heldBody = hold => ({ status: hold.unavailable ? 'unavailable' : 'held', hold_id: hold.hold_id, categories: hold.categories,
+  spans: hold.spans, options: hold.options, ...(hold.reason ? { reason: hold.reason } : {}) });
+
 export class Gateway {
-  constructor(ledger, provider) {
+  constructor(ledger, provider, { screen } = {}) {
     this.ledger = ledger;
     this.provider = provider;
+    this.screen = screen;
   }
 
   async call(raw, idem, input) {
     if (typeof this.provider !== 'function') throw new Error('no provider configured');
+    // Held before anything is reserved or charged: private-looking text never reaches the provider.
+    if (this.screen) await this.screen.guard(String(input?.input ?? ''));
     const { row, fresh } = this.ledger.reserve(raw, idem, input);
     if (!fresh) return this.ledger.outcome(row.id);
     if (!this.ledger.dispatch(raw, row.id)) return this.ledger.outcome(row.id);
@@ -94,11 +116,12 @@ export function normalizeUsage(usage) {
 }
 
 export class ChatGateway {
-  constructor(ledger, provider) { this.ledger = ledger; this.provider = provider; }
+  constructor(ledger, provider) { this.ledger = ledger; this.provider = provider; this.screen = provider?.privacy; }
 
   async call(raw, idem, request) {
     if (!this.provider || typeof this.provider.chat !== 'function') throw Error('no chat provider configured');
     const { request: clean, input } = validateChat(request, this.ledger);
+    if (this.screen) await this.screen.guard(messagesText(clean.messages));
     request = clean;
     const { row, fresh } = this.ledger.reserve(raw, idem, input);
     if (!fresh) return this.ledger.outcome(row.id);
@@ -118,6 +141,7 @@ export class ChatGateway {
   async stream(raw, idem, request, send, begin = () => {}) {
     if (!this.provider || typeof this.provider.chat !== 'function') throw Error('no chat provider configured');
     const { request: clean, input } = validateChat(request, this.ledger);
+    if (this.screen) await this.screen.guard(messagesText(clean.messages));
     request = clean;
     const { row, fresh } = this.ledger.reserve(raw, idem, input);
     if (!fresh || !this.ledger.dispatch(raw, row.id)) throw Error('idempotency request is not dispatchable');
@@ -150,16 +174,18 @@ export class ChatGateway {
 export function providerGateway(ledger, provider, options) {
   const system = options?.system ?? '';
   const boundedLedger = new Ledger(ledger.store, { clock: ledger.clock, rate: rateWithSystemText(ledger.rate, system) });
-  return new Gateway(boundedLedger, async input => {
+  const gateway = new Gateway(boundedLedger, async input => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), ledger.policy().timeout_ms);
     try {
       const result = await provider.complete({ system,
         messages: [{ role: 'user', content: input.input }], maxOutputTokens: input.max_output_tokens,
         model: input.model, signal: controller.signal });
-      return { output: result.text, usage: { input_tokens: result.usage.inputTokens, output_tokens: result.usage.outputTokens } };
+      return { output: result.text, usage: { input_tokens: result.usage.inputTokens, output_tokens: result.usage.outputTokens,
+        ...(result.usage.cachedInputTokens === undefined ? {} : { cached_input_tokens: result.usage.cachedInputTokens }) } };
     } finally { clearTimeout(timeout); }
-  });
+  }, { screen: provider.privacy });
+  return gateway;
 }
 
 // Anthropic Messages API entry point (for Claude Code and the Anthropic SDKs). It translates to the OpenAI-shaped chat
@@ -194,7 +220,10 @@ async function handleMessages(req, res, path, chatGateway) {
     const result = await chatGateway.call(token, idem, chat);
     if (result.status !== 200) return fail(504, errorBody('the call has not settled yet; its budget stays held', 'api_error'));
     return reply(res, 200, chatToAnthropic(result.body, chat.model));
-  } catch (error) { const { status, body: failure } = errorFor(error); fail(status, failure); }
+  } catch (error) {
+    if (error?.name === 'PrivacyHold') return fail(error.hold.unavailable ? 503 : 422, errorBody(error.message, 'invalid_request_error'));
+    const { status, body: failure } = errorFor(error); fail(status, failure);
+  }
 }
 
 // OpenAI Responses API entry point (for Codex). Same idea as handleMessages: translate to the OpenAI-shaped chat request and
@@ -222,7 +251,10 @@ async function handleResponses(req, res, chatGateway) {
     const result = await chatGateway.call(token, idem, chat);
     if (result.status !== 200) return fail(504, responsesErrorBody('the call has not settled yet; its budget stays held', 'server_error'));
     return reply(res, 200, chatToResponse(result.body, chat.model));
-  } catch (error) { const { status, body: failure } = responsesErrorFor(error); fail(status, failure); }
+  } catch (error) {
+    if (error?.name === 'PrivacyHold') return fail(error.hold.unavailable ? 503 : 422, responsesErrorBody(error.message, 'invalid_request_error'));
+    const { status, body: failure } = responsesErrorFor(error); fail(status, failure);
+  }
 }
 
 export function createGatewayServer(gateway, chatGateway = null) {
@@ -254,13 +286,16 @@ export function createGatewayServer(gateway, chatGateway = null) {
       const result = await handler.call(match[1], idem, input);
       reply(res, result.status, result.body);
     } catch (error) {
+      // A privacy hold tells the sender which kinds of thing matched, never the text. 422 held, 503 screen unavailable.
+      if (error?.name === 'PrivacyHold' && !res.headersSent && !res.destroyed) return reply(res, error.hold.unavailable ? 503 : 422,
+        { error: error.hold.unavailable ? 'privacy_screen_unavailable' : 'privacy_hold', message: error.message, hold: heldBody(error.hold) });
       const status = /cap exceeded/.test(error.message) ? 402
         : /concurrency/.test(error.message) ? 429
           : /capability|stale|stopped/.test(error.message) ? 403
             : /corrupt|verification|accounting/.test(error.message) ? 503 : 400;
       // After the stream has started, the status line is already sent: end it.
       if (res.headersSent) res.end();
-      else if (!res.destroyed) reply(res, status, { error: 'gateway refused request' });
+      else if (!res.destroyed) reply(res, status, { error: 'gateway refused request', reason: refusalReason(error) });
     }
   });
   server.headersTimeout = 5000;

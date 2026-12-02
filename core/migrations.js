@@ -38,6 +38,7 @@ export const MIGRATIONS = Object.freeze([
     CREATE INDEX IF NOT EXISTS login_failures_account_ip_at ON login_failures(account, ip, at);
   `) },
   { name: 'SCIM provisioning, identity-provider group roles, and sign-in subject links', up: store => store.db.exec(SCIM_SCHEMA) },
+  { name: 'post-save privacy quarantine records', up: store => store.migratePrivacyQuarantine() },
 ]);
 export const SCHEMA_VERSION = MIGRATIONS.length;
 

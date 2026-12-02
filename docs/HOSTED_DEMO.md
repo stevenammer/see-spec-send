@@ -2,6 +2,10 @@
 
 Status: **the free Oracle quick-tunnel demo is running in fixture mode.** See [live evidence and pending checks](#observed-on-oracle). The named-tunnel setup below uses a Cloudflare account and your own domain. It has been exercised locally with Docker; the live deployment used the [free path](#free-path-oracle-always-free--cloudflare-quick-tunnel).
 
+**Open to anyone instead of invite-only:** on the live lane the demo can also be opened so anyone who finds the address can play without an invite, inside per-visitor and per-network spending limits. See [OPEN_DEMO.md](OPEN_DEMO.md). It is off by default, never available in fixture mode, and invites keep working beside it.
+
+**Real replies instead of canned ones:** the live lane (Gemini through the metering gateway, $15 a day cap, per-person cap, real builder containers) is a separate profile with its own runbook, [DEPLOY_LIVE_DEMO.md](DEPLOY_LIVE_DEMO.md). Everything below describes the fixture lane, which stays the default and the rollback target.
+
 What it is: one invite-only instance, fixture lane only (canned Effort replies, a fake worker, no model provider, no builder containers), seeded with an invented roster and four invented stories, wiped and re-seeded every day at 00:00 UTC. Every page carries a banner saying so. It exists so a named reviewer can click through the real app without anyone's real data being near it.
 
 ## What you must supply for a named tunnel

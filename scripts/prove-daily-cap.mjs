@@ -20,6 +20,7 @@ import { EffortGateway, EFFORT_LIMITS } from '../gateway/effort.js';
 import { AnalysisGateway, ANALYSIS_LIMITS } from '../gateway/analysis.js';
 import { killed } from '../worker/control.js';
 import { runReset } from '../deploy/hosted-demo/reset.js';
+import { OpenDemo } from '../app/open-demo.js';
 import { SYSTEM_PROMPT } from '../worker/builder/index.js';
 import { EFFORT_SYSTEM } from '../effort/prompt.js';
 import { SPEC_INSTRUCTIONS } from '../effort/spec.js';
@@ -152,11 +153,12 @@ export async function proveDailyCap({ log = console.log, keep = false } = {}) {
       return { day: atDay, lanes, total: Object.values(lanes).reduce((a, b) => a + b, 0), lifetime, rows: Object.fromEntries(Object.entries(per).map(([k, v]) => [k, v.length])) };
     };
     const bigText = n => 'x'.repeat(n);
+    const key = text => String(text).replace(/[^A-Za-z0-9:_-]/g, '-');   // idempotency keys allow no dots; person IDs in the open demo have one
     const asks = {
       builder: (who, n = BIG, out = 4096) => builder.call(token, `b-${who}-${uniq++}`, { model: HAIKU.model, input: bigText(n), max_output_tokens: out }).then(r => { if (r.status !== 200) throw Error(`unsettled ${r.status}`); return r; }),
-      quest: (who, n = BIG, out = 256) => quest.call(who, `q-${who}-${uniq++}`, { model: HAIKU.model, input: bigText(n), max_output_tokens: out }),
-      effort: (who, n = BIG, out = 256, item = `item-${who}`) => effort.call(who, `e-${who}-${item}-${uniq++}`, { model: HAIKU.model, input: bigText(n), max_output_tokens: out }, item, `job-${who}-${item}`),
-      analysis: (who, n = BIG, out) => analysis.ask(who, `a-${who}-${uniq++}`, { p: bigText(n - 8) }),
+      quest: (who, n = BIG, out = 256) => quest.call(who, `q-${key(who)}-${uniq++}`, { model: HAIKU.model, input: bigText(n), max_output_tokens: out }),
+      effort: (who, n = BIG, out = 256, item = `item-${who}`) => effort.call(who, `e-${key(who)}-${key(item)}-${uniq++}`, { model: HAIKU.model, input: bigText(n), max_output_tokens: out }, item, `job-${who}-${item}`),
+      analysis: (who, n = BIG, out) => analysis.ask(who, `a-${key(who)}-${uniq++}`, { p: bigText(n - 8) }),
     };
     const attempt = async fn => { try { return { ok: true, value: await fn() }; } catch (error) { return { ok: false, message: String(error.message), kind: error.kind };  } };
 
@@ -388,6 +390,43 @@ export async function proveDailyCap({ log = console.log, keep = false } = {}) {
     check('after `kill set` the analysis lane ALSO refuses', !dead.analysis.ok, dead.analysis.ok ? 'BUG: analysis lane ignores the kill switch' : msg(dead.analysis));
     check('the stand-in received no call after the kill switch', stub.count === heardKill + (dead.analysis.ok ? 1 : 0), `stand-in calls since kill: ${stub.count - heardKill}`);
     cli('kill', 'clear');
+
+    // ---------------------------------------------------------------------------------------------------------------
+    section('2h. Open demo: a visitor, and a whole network, have their own daily share, however many seats or sessions they use');
+    {
+      // The policy goes through the real CLI, so the keys are validated and sealed like any other. $0.10 a visitor, $0.15 a network.
+      setPolicy({ visitor_day_micros: 100_000, network_day_micros: 150_000 });
+      new OpenDemo(store, null, { clock, ledger: baseLedger });   // creates the cast tables; the app does this at start
+      const seatsOf = (visitor, net) => ['you', 'jose', 'cleo', 'priya'].map(name => {
+        const person = `${name}.${visitor}`;
+        store.registerPerson(person, { leader: name === 'jose' });
+        store.db.prepare('INSERT INTO open_cohort(person,visitor,net,persona) VALUES(?,?,?,?)').run(person, visitor, net, name);
+        return person;
+      });
+      const [a1, a2, a3, a4] = seatsOf('visitor1', 'network-A');
+      const [b1, b2] = seatsOf('visitor2', 'network-A');
+      const [c1] = seatsOf('visitor3', 'network-B');
+      const SMALL = 30_000;   // about 31,000 micro-dollars each at the stand-in's Haiku price
+      // Visitor 1 changes seats every time. Three calls fit under $0.10; the fourth, from a fresh seat, does not.
+      const v1 = [];
+      for (const person of [a1, a2, a3, a4]) v1.push(await attempt(() => asks.effort(person, SMALL, 256, `open-${person}`)));
+      log(`  visitor 1 over four seats: ${v1.map(msg).join(' | ')}`);
+      check('one visitor changing seats shares ONE daily share: three calls admitted, the fourth refused as the visitor cap', v1.slice(0, 3).every(r => r.ok) && !v1[3].ok && /visitor daily cap exceeded/.test(v1[3].message ?? ''));
+      // Visitor 2 is a brand-new session on the same network. Their own share is untouched, but the network's $0.15 is nearly gone.
+      const v2 = [await attempt(() => asks.effort(b1, SMALL, 256, `open-${b1}`)), await attempt(() => asks.effort(b2, SMALL, 256, `open-${b2}`))];
+      log(`  visitor 2 (a new session, same network): ${v2.map(msg).join(' | ')}`);
+      check('a new session on the same network can use the network\'s remaining room, then is refused as the NETWORK cap, not by their own share', v2[0].ok && !v2[1].ok && /network daily cap exceeded/.test(v2[1].message ?? ''));
+      const v3 = await attempt(() => asks.effort(c1, SMALL, 256, `open-${c1}`));
+      check('a visitor on a different network is untouched', v3.ok);
+      // Every lane: the same cast, the builder's item owner and Quest and analysis too.
+      const q = await attempt(() => asks.quest(b1, 200, 16));
+      const an = await attempt(() => analysis.ask(b2, 'open-analysis-1', { p: 'x'.repeat(300) }));
+      log(`  network A, other lanes: Quest ${msg(q)} | analysis ${msg(an)}`);
+      check('Quest and analysis spend counts toward the same network share', !an.ok && /(network|visitor) daily cap exceeded/.test(an.message ?? ''));
+      const dayTotal = totals().total;
+      check('the $15 day cap is still the hard ceiling over all of it', dayTotal <= DAY_CAP, `${usd(dayTotal)} spent on ${totals().day}`);
+      setPolicy({});
+    }
 
     // ---------------------------------------------------------------------------------------------------------------
     section('4. Worst-case and typical calls per day at $15 (from the price table above and this policy)');

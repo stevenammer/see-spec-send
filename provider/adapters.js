@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { jsonRequest, resolvePinned, pinnedFetch } from './safe-http.js';
 import { validateCompletion } from './index.js';
 import { bedrockConverse } from './bedrock.js';
-import { vertexHost, vertexUrl } from './vertex.js';
+import { vertexHost, vertexUrl, vertexGenerateContentUrl } from './vertex.js';
 import { geminiNative } from './gemini-native.js';
 import { azureHost, azureUrl } from './azure.js';
 import { cohereChat } from './cohere.js';
@@ -133,7 +133,17 @@ export function bedrock(config) {
 }
 // Vertex with an API key (express mode) uses the native endpoint. Vertex with a service account uses the OpenAI-compatible one.
 export function vertex(config) {
-  if (config.apiKey && !config.tokens) return geminiNative(config);
+  if (config.apiKey && !config.tokens) {
+    if (config.project && config.location) return geminiNative({ ...config, host: vertexHost(config), hostForModel: model => {
+      const location = /^gemini-4(?:\.|-)/.test(String(model).replace(/^(google|vertex)\//, '')) ? 'global' : config.location;
+      return vertexHost({ location });
+    }, urlForModel: model => {
+      // Gemini 4 express mode is global even when a provider's older model used a regional location.
+      const location = /^gemini-4(?:\.|-)/.test(String(model).replace(/^(google|vertex)\//, '')) ? 'global' : config.location;
+      return vertexGenerateContentUrl({ ...config, location, model });
+    } });
+    return geminiNative(config);
+  }
   return openAICompatible({ ...config, url: config.url || vertexUrl(config), hosts: config.hosts || [vertexHost(config)], getAuthorization: config.tokens });
 }
 // Azure OpenAI is OpenAI's chat format on a deployment URL. The URL and its one host are always derived from the

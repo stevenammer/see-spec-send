@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 export function validateCompletion(value) {
   if (!value || typeof value.text !== 'string' || !value.usage ||
       !Number.isSafeInteger(value.usage.inputTokens) || value.usage.inputTokens < 0 ||
-      !Number.isSafeInteger(value.usage.outputTokens) || value.usage.outputTokens < 0) {
+      !Number.isSafeInteger(value.usage.outputTokens) || value.usage.outputTokens < 0 ||
+      (value.usage.cachedInputTokens !== undefined && (!Number.isSafeInteger(value.usage.cachedInputTokens) || value.usage.cachedInputTokens < 0 || value.usage.cachedInputTokens > value.usage.inputTokens))) {
     throw Error('invalid provider completion');
   }
   return value;
@@ -30,6 +31,7 @@ export function asGatewayProvider(provider, { system = '' } = {}) {
     const result = validateCompletion(await provider.complete({ system,
       messages: [{ role: 'user', content: input.input }], maxOutputTokens: input.max_output_tokens,
       model: input.model, signal: AbortSignal.timeout(60_000) }));
-    return { output: result.text, usage: { input_tokens: result.usage.inputTokens, output_tokens: result.usage.outputTokens } };
+    return { output: result.text, usage: { input_tokens: result.usage.inputTokens, output_tokens: result.usage.outputTokens,
+      ...(result.usage.cachedInputTokens === undefined ? {} : { cached_input_tokens: result.usage.cachedInputTokens }) } };
   };
 }

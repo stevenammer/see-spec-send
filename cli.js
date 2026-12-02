@@ -13,6 +13,7 @@ import { Gateway, ChatGateway, createGatewayServer, providerGateway } from './ga
 import { QuestGateway } from './gateway/quest.js';
 import { EffortGateway } from './gateway/effort.js';
 import { EffortWorker } from './app/effort.js';
+import { ledgerGuard } from './worker/ledger-guard.js';
 import { SPEC_INSTRUCTIONS } from './effort/spec.js';
 import { EFFORT_SYSTEM, effortProviderRequest } from './effort/prompt.js';
 import { fixtureProvider, fixtureChatProvider } from './gateway/fixture.js';
@@ -45,6 +46,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { pilotReport, resetPilot, seedPilot } from './pilot/kit.js';
 import { handoffMarkdown, handoffPackage } from './handoff/export.js';
+import { OpenDemo } from './app/open-demo.js';
 
 // Export signing: HMAC-SHA256 with a 32-byte key file. The same kind of key file as backup encryption.
 const readExportKey = (keyFile, create) => {
@@ -181,10 +183,16 @@ export function serveSettings(args, env = {}) {
   const bundlePort = bundlePortValue === undefined ? null : Number(bundlePortValue);
   const bundleHostSuffix = value('--bundle-host-suffix') || 'localhost';
   if (bundlePort !== null && (!Number.isInteger(bundlePort) || bundlePort < 1 || bundlePort > 65535 || !/^[a-z0-9.-]+$/i.test(bundleHostSuffix))) fail('refused: invalid bundle listener settings');
+  const bundlePublicUrl = value('--bundle-public-url') || null;
+  if (bundlePublicUrl !== null) {
+    let u; try { u = new URL(bundlePublicUrl); } catch { fail('refused: --bundle-public-url is not a URL'); }
+    if (bundlePort === null || u.protocol !== 'https:' || u.pathname !== '/' || u.search || u.hash) fail('refused: --bundle-public-url needs --bundle-port and a bare https origin');
+    if (u.origin === new URL(origin).origin) fail('refused: bundle origin could equal the app origin');
+  }
   const appUrl = new URL(origin);
   if (bundlePort !== null && (appUrl.hostname.toLowerCase() === bundleHostSuffix.toLowerCase() || appUrl.hostname.toLowerCase().endsWith(`.${bundleHostSuffix.toLowerCase()}`)) && Number(appUrl.port || (appUrl.protocol === 'https:' ? 443 : 80)) === bundlePort) fail('refused: bundle origin could equal the app origin');
   return {
-    port, host, origin, secure: !insecure, trustedProxy, bundlePort, bundleHostSuffix,
+    port, host, origin, secure: !insecure, trustedProxy, bundlePort, bundleHostSuffix, bundlePublicUrl,
     tls: tls ? { cert: readFileSync(tlsCert), key: readFileSync(tlsKey) } : null, auditLog: value('--audit-log') || null,
   };
 }
@@ -239,6 +247,28 @@ function presetCandidate(preset, value, args) {
     resource: value('--resource'), deployment: value('--deployment'), apiVersion: value('--api-version'), endpointDomain: value('--endpoint-domain'),
     region: value('--region'), project: value('--project'), location: value('--location'), serviceAccountFile: value('--service-account-file'),
     host: value('--host'), port: value('--port'), maxTokensField: value('--max-tokens-field') });
+}
+
+// Builds the metered Effort gateway: the fixture lane with --fixture, otherwise the named provider through the ledger.
+function effortGatewayFor(store, args, value, env, write) {
+  if (args.includes('--fixture')) {
+    const ledger = new Ledger(store);
+    write('Effort fixture enabled. No real provider is configured.');
+    return new EffortGateway(ledger, fixtureProvider);
+  }
+  const name = value('--effort-provider') || readProviders(env).defaults.default || fail('missing --effort-provider or configured default');
+  const selected = meteredProviderFor(name, env); const ledger = new Ledger(store, { rate: rateWithSystemText(selected.rate, EFFORT_SYSTEM, SPEC_INSTRUCTIONS) });
+  const gateway = new EffortGateway(ledger, async input => {
+    const specDraft = JSON.parse(input.input).task === 'spec_prepare';
+    const signal = AbortSignal.timeout(ledger.policy().timeout_ms);
+    const request = specDraft
+      ? { system: SPEC_INSTRUCTIONS, messages: [{ role: 'user', content: input.input }], maxOutputTokens: input.max_output_tokens, model: input.model, signal }
+      : effortProviderRequest(input.input, { maxOutputTokens: input.max_output_tokens, model: input.model, signal });
+    const result = validateCompletion(await selected.provider.complete(request));
+    return { output: result.text, usage: { input_tokens: result.usage.inputTokens, output_tokens: result.usage.outputTokens } };
+  }, { screen: selected.provider.privacy });
+  write(`Effort enabled. provider=${name}; model=${selected.rate.model}`);
+  return gateway;
 }
 
 async function run(argv, env, write) {
@@ -608,7 +638,14 @@ async function run(argv, env, write) {
       await new Promise((resolve, reject) => { server.once('error', reject); server.listen(socket, resolve); });
       chmodSync(socket, 0o666);
       write(`Gateway listening on ${socket}`);
-      const stop = () => { server.close(() => { try { unlinkSync(socket); } catch {} process.exit(0); }); };
+      // --with-effort answers queued Effort and SPEC-draft jobs from this process, so the provider key lives in one place only.
+      let effortTimer = null;
+      if (args.includes('--with-effort')) {
+        if (args.includes('--fixture')) fail('--with-effort needs a real provider; the app runs its own fixture Effort lane');
+        const effort = new EffortWorker(store, effortGatewayFor(store, args, value, env, write));
+        effortTimer = setInterval(() => { effort.tick().catch(() => {}); }, 1000);
+      }
+      const stop = () => { if (effortTimer) clearInterval(effortTimer); server.close(() => { try { unlinkSync(socket); } catch {} process.exit(0); }); };
       process.once('SIGTERM', stop); process.once('SIGINT', stop);
       return;
     } else fail('expected gateway fixture-enable, policy set, mint, revoke, status, verify, holds list, holds release, serve, serve-fixture, or serve-provider');
@@ -636,7 +673,13 @@ async function run(argv, env, write) {
       // The worker starts containers through the Docker socket, which is root on this host. See docs/ADMIN.md.
       const socket = value('--gateway-socket') || fail(`--builder ${profile} needs --gateway-socket PATH`);
       if (!existsSync(socket)) fail(`gateway socket missing: ${socket}`);
-      adapter = registry.select(profile, { capabilities: ['approved_spec', ...(profile === 'container' ? ['static_html'] : ['bundle'])] }, { gatewaySocket: resolvePath(socket), root: value('--builder-root') || join(dirname(resolvePath(file)), 'builds'), ...(profile === 'container' ? { providerEnv: env } : {}) });
+      const requestedOutput = value('--builder-max-output');
+      if (requestedOutput) {
+        const policy = new Ledger(store).policy();
+        const asked = Number(requestedOutput);
+        if (!Number.isSafeInteger(asked) || asked > policy.output_tokens) fail('--builder-max-output exceeds the stored gateway output token policy');
+      }
+      adapter = registry.select(profile, { capabilities: ['approved_spec', ...(profile === 'container' ? ['static_html'] : ['bundle'])] }, { gatewaySocket: resolvePath(socket), root: value('--builder-root') || join(dirname(resolvePath(file)), 'builds'), ...(profile === 'container' ? { providerEnv: env, ...(requestedOutput ? { maxOutputTokens: Number(requestedOutput) } : {}) } : {}) });
     } else if (profile === 'fixture') adapter = registry.select('fixture', { capabilities: ['static_html', 'approved_spec'] });
     else fail('--builder must be fixture, container, opencode, claude-code, or codex');
     const worker = new Worker(store, adapter);
@@ -644,9 +687,17 @@ async function run(argv, env, write) {
       worker.reconcile();
       if (!args.includes('--once')) await new Promise(resolve => setTimeout(resolve, 250));
     } while (!args.includes('--once'));
+  } else if (command === 'effort-worker') {
+    // Answers queued Effort jobs with a real provider. Runs beside the gateway, where the key lives; the web app needs none.
+    if (!args.includes('--effort-provider')) fail('effort-worker needs --effort-provider NAME');
+    const effort = new EffortWorker(store, effortGatewayFor(store, args, value, env, write));
+    const timer = setInterval(() => { effort.tick().catch(() => {}); }, 1000);
+    stopOnSignal({ close: done => done?.() }, store, { timers: [timer] });
+    return;
   } else if (command === 'watchdog') {
+    const guard = args.includes('--ledger-guard') ? await ledgerGuard(store, { docker: new DockerCli() }) : null;
     const result = await watchdog(store, { heartbeatMs: Number(value('--heartbeat-ms') || 15000), runMs: Number(value('--run-ms') || 900000), outboxMs: Number(value('--outbox-ms') || 900000), docker: new DockerCli() });
-    write(JSON.stringify(result));
+    write(JSON.stringify(guard ? { ...result, ledgerGuard: guard } : result));
   } else if (command === 'init') {
     if (auth.db.prepare('SELECT 1 FROM users LIMIT 1').get()) fail('already initialized');
     const password = `Start-${randomBytes(18).toString('base64url')}-9a`;
@@ -743,7 +794,7 @@ async function run(argv, env, write) {
     const manifest = writeBackup(store, target, { keyFile });
     write(JSON.stringify({ backup: target, events: manifest.events, items: manifest.items, sha256: manifest.sha256 }));
   } else if (command === 'serve') {
-    const { port, host, origin, secure, trustedProxy, tls, bundlePort, bundleHostSuffix, auditLog } = served;
+    const { port, host, origin, secure, trustedProxy, tls, bundlePort, bundleHostSuffix, bundlePublicUrl, auditLog } = served;
     let oidc = null;
     if (args.includes('--oidc-config')) {
       const configFile = value('--oidc-config') || fail('missing --oidc-config FILE');
@@ -775,42 +826,26 @@ async function run(argv, env, write) {
         const shown = modelMessages(input.input);
         const result = validateCompletion(await selected.provider.complete({ system: shown.system, messages: [{ role: 'user', content: shown.user }], maxOutputTokens: input.max_output_tokens, model: input.model, signal: AbortSignal.timeout(ledger.policy().timeout_ms) }));
         return { output: result.text, usage: { input_tokens: result.usage.inputTokens, output_tokens: result.usage.outputTokens } };
-      });
+      }, { screen: selected.provider.privacy });
       write(`Analysis model enabled. provider=${name}; model=${selected.rate.model}`);
     }
     if (args.includes('--enable-quest-model')) {
       const name = value('--quest-provider') || readProviders(env).defaults.default || fail('missing --quest-provider or configured default');
       const selected = meteredProviderFor(name, env); const ledger = new Ledger(store, { rate: rateWithSystemText(selected.rate, QUEST_SYSTEM) });
       if (!ledger.policy().enabled) fail('gateway is disabled');
-      const gateway = new QuestGateway(ledger, async input => {
+      const gateway = new QuestGateway(ledger, async (input, trusted) => {
         const result = validateCompletion(await selected.provider.complete({ system: QUEST_SYSTEM,
           messages: [{ role: 'user', content: input.input }], maxOutputTokens: input.max_output_tokens, model: input.model,
-          signal: AbortSignal.timeout(ledger.policy().timeout_ms) }));
+          signal: AbortSignal.timeout(ledger.policy().timeout_ms) }, { person: trusted.person }));
         return { output: result.text, usage: { input_tokens: result.usage.inputTokens, output_tokens: result.usage.outputTokens } };
-      });
+      }, { screen: selected.provider.privacy });
       questModel = questModelService(gateway, name, env);
     }
     let effortTimer = null;
     if (args.includes('--enable-effort')) {
-      let gateway;
-      if (args.includes('--fixture')) {
-        const ledger = new Ledger(store); gateway = new EffortGateway(ledger, fixtureProvider);
-        write('Effort fixture enabled. No real provider is configured.');
-      } else {
-        const name = value('--effort-provider') || readProviders(env).defaults.default || fail('missing --effort-provider or configured default');
-        const selected = meteredProviderFor(name, env); const ledger = new Ledger(store, { rate: rateWithSystemText(selected.rate, EFFORT_SYSTEM, SPEC_INSTRUCTIONS) });
-        gateway = new EffortGateway(ledger, async input => {
-          const specDraft = JSON.parse(input.input).task === 'spec_prepare';
-          const signal = AbortSignal.timeout(ledger.policy().timeout_ms);
-          const request = specDraft
-            ? { system: SPEC_INSTRUCTIONS, messages: [{ role: 'user', content: input.input }], maxOutputTokens: input.max_output_tokens, model: input.model, signal }
-            : effortProviderRequest(input.input, { maxOutputTokens: input.max_output_tokens, model: input.model, signal });
-          const result = validateCompletion(await selected.provider.complete(request));
-          return { output: result.text, usage: { input_tokens: result.usage.inputTokens, output_tokens: result.usage.outputTokens } };
-        });
-        write(`Effort enabled. provider=${name}; model=${selected.rate.model}`);
-      }
-      const effort = new EffortWorker(store, gateway);
+      // --enable-effort makes the app itself call the provider, so the provider key must be in this process. The live demo
+      // doesn't do that: it runs `effort-worker` next to the gateway so the key stays out of the web process.
+      const effort = new EffortWorker(store, effortGatewayFor(store, args, value, env, write));
       effort.tick(); effortTimer = setInterval(() => { effort.tick(); }, 1000);
     }
     let reanalysisSchedule = null;
@@ -819,10 +854,20 @@ async function run(argv, env, write) {
       reanalysisSchedule = startReanalysisSchedule(store, { intervalMinutes: minutes, lockFile: `${file}.reanalysis.lock`, log: write });
       if (reanalysisSchedule) write(`Reanalysis runs every ${minutes} minutes.`);
     }
-    const bundleServer = bundlePort === null ? null : createBundleServer({ store, secret: randomBytes(32), hostSuffix: bundleHostSuffix, appOrigin: origin });
+    const bundleServer = bundlePort === null ? null : createBundleServer({ store, secret: randomBytes(32), hostSuffix: bundleHostSuffix, appOrigin: origin, publicUrl: bundlePublicUrl });
     if (bundleServer) await new Promise(resolve => bundleServer.listen(bundlePort, host, resolve));
+    // The open live demo (docs/OPEN_DEMO.md): anyone may start without an invite. It needs the open-door limits in the sealed gateway
+    // policy and refuses to start without them, so the door can't open with no caps behind it. Invites keep working beside it.
+    let openDemo = null;
+    if (args.includes('--open-demo') || env.SSS_DEMO_OPEN === '1') {
+      openDemo = new OpenDemo(store, auth);
+      const { missing } = openDemo.config();
+      if (missing.length) fail(`refused: the open demo needs these gateway policy limits: ${missing.join(', ')}. Run deploy/hosted-demo/live-profile.js apply --open first.`);
+      process.env.SSS_DEMO_OPEN = '1';
+      write('Open demo is on: anyone may start without an invite, within the policy limits.');
+    }
     const server = createServerFor({ store, auth, integrations, questModel, analysisGateway, secure, origin, trustedProxy, tls, bundleServer, env, databasePath: file, auditLog, slack,
-      disablePasswordLogin: args.includes('--disable-password-login'), teams });
+      disablePasswordLogin: args.includes('--disable-password-login'), teams, openDemo });
     await new Promise(resolve => server.listen(port, host, resolve));
     stopOnSignal(server, store, { timers: [effortTimer].filter(Boolean), stops: [() => reanalysisSchedule?.stop()], bundleServer });
     write(`Serving ${origin}${tls ? ' over direct HTTPS' : ''}${trustedProxy ? ' behind one trusted loopback proxy' : ''}`);

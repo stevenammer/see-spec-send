@@ -71,3 +71,77 @@ test('a label with the right artifact prefix but a wrong signature is refused', 
   const otherSecret = new URL(bundleUrl(randomBytes(32), f.artifactHash, 'localhost', 9090)).host;
   assert.equal((await call(server, 'GET', otherSecret, '/')).status, 404, 'a label minted with another secret is refused');
 });
+
+test('isolated origin serves a delivered static model try with the static sandbox policy', async () => {
+  const f = fixture();
+  const html = '<!doctype html><html><body><h1>Working try</h1></body></html>';
+  const artifactHash = f.store.putArtifact('item', html);
+  f.store.append('item', { type: 'tried', actor: f.run.run_actor, approval: f.run.approval, spec_hash: f.run.spec_hash, iteration: 0, artifact_hash: artifactHash, model_output: true, at: new Date().toISOString() }, { idem: 'static-try' });
+  const secret = randomBytes(32);
+  const server = createBundleServer({ store: f.store, secret, hostSuffix: 'localhost', appOrigin: 'http://127.0.0.1:8080' });
+  try {
+    const host = new URL(bundleUrl(secret, artifactHash, 'localhost', 9090)).host;
+    const response = await call(server, 'GET', host, '/');
+    assert.equal(response.status, 200);
+    assert.equal(response.body.toString(), html);
+    assert.equal(response.headers['content-security-policy'], "sandbox; default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; frame-ancestors http://127.0.0.1:8080");
+    assert.equal((await call(server, 'GET', host, '/other.html')).status, 404);
+  } finally { f.store.close(); }
+});
+
+test('public mode: a static try is served only at the fixed host and signed path, with strict headers and no cookies', async () => {
+  const f = fixture();
+  const html = '<!doctype html><html><body><h1>Working try</h1></body></html>';
+  const artifactHash = f.store.putArtifact('item', html);
+  f.store.append('item', { type: 'tried', actor: f.run.run_actor, approval: f.run.approval, spec_hash: f.run.spec_hash, iteration: 0, artifact_hash: artifactHash, model_output: true, at: new Date().toISOString() }, { idem: 'static-public' });
+  const secret = randomBytes(32);
+  const server = createBundleServer({ store: f.store, secret, hostSuffix: 'localhost', appOrigin: 'https://app-words.trycloudflare.com', publicUrl: 'https://bundle-words.trycloudflare.com' });
+  try {
+    const url = new URL(server.bundleUrl(artifactHash));
+    assert.equal(url.origin, 'https://bundle-words.trycloudflare.com');
+    assert.match(url.pathname, /^\/[a-f0-9]{48}\/$/);
+    const ok = await call(server, 'GET', url.host, url.pathname);
+    assert.equal(ok.status, 200); assert.equal(ok.body.toString(), html);
+    assert.equal(ok.headers['x-content-type-options'], 'nosniff');
+    assert.equal(ok.headers['cache-control'], 'no-store');
+    assert.equal(ok.headers['set-cookie'], undefined);
+    assert.equal(ok.headers['content-security-policy'], "sandbox; default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; frame-ancestors https://app-words.trycloudflare.com");
+    assert.equal((await call(server, 'HEAD', url.host, url.pathname)).status, 200);
+    assert.equal((await call(server, 'GET', url.host, `${url.pathname}index.html`)).status, 200);
+    const label = url.pathname.slice(1, 49);
+    const wrong = `${label.slice(0, 32)}${'0'.repeat(16)}`;
+    for (const [method, host, path] of [
+      ['GET', 'app-words.trycloudflare.com', url.pathname], ['GET', 'other.trycloudflare.com', url.pathname], ['POST', url.host, url.pathname],
+      ['GET', url.host, '/'], ['GET', url.host, `/${wrong}/`], ['GET', url.host, `${url.pathname}other.html`], ['GET', url.host, `${url.pathname}../index.html`], ['GET', url.host, `${url.pathname}%2e%2e/index.html`],
+    ]) assert.equal((await call(server, method, host, path)).status, 404, `${method} ${host}${path}`);
+  } finally { f.store.close(); }
+});
+
+test('public mode refuses a bundle origin equal to the app origin, plain http and a path', () => {
+  const f = fixture();
+  try {
+    const base = { store: f.store, secret: randomBytes(32), hostSuffix: 'localhost', appOrigin: 'https://app-words.trycloudflare.com' };
+    assert.throws(() => createBundleServer({ ...base, publicUrl: 'https://app-words.trycloudflare.com' }), /differ/);
+    assert.throws(() => createBundleServer({ ...base, publicUrl: 'http://bundle-words.trycloudflare.com' }), /invalid/);
+    assert.throws(() => createBundleServer({ ...base, publicUrl: 'https://bundle-words.trycloudflare.com/x' }), /invalid/);
+  } finally { f.store.close(); }
+});
+
+test('serve settings accept --bundle-public-url only with --bundle-port, https, and a different origin', () => {
+  const ok = serveSettings(['--origin', 'https://app-words.trycloudflare.com', '--trusted-proxy', '--host', '0.0.0.0', '--bundle-port', '8081', '--bundle-public-url', 'https://bundle-words.trycloudflare.com']);
+  assert.equal(ok.bundlePublicUrl, 'https://bundle-words.trycloudflare.com');
+  for (const extra of [['--bundle-public-url', 'https://bundle-words.trycloudflare.com'], ['--bundle-port', '8081', '--bundle-public-url', 'http://b.trycloudflare.com'], ['--bundle-port', '8081', '--bundle-public-url', 'https://app-words.trycloudflare.com']])
+    assert.throws(() => serveSettings(['--origin', 'https://app-words.trycloudflare.com', '--trusted-proxy', '--host', '0.0.0.0', ...extra]), /refused/);
+});
+
+test('a stored page that no model-output tried event names is never served from the bundle origin', async () => {
+  const f = fixture();
+  const hashOnly = f.store.putArtifact('item', '<!doctype html><h1>Not a try</h1>');
+  const handWritten = f.store.putArtifact('item', '<!doctype html><h1>Hand written try</h1>');
+  f.store.append('item', { type: 'tried', actor: f.run.run_actor, approval: f.run.approval, spec_hash: f.run.spec_hash, iteration: 0, artifact_hash: handWritten, at: new Date().toISOString() }, { idem: 'hand' });
+  const secret = randomBytes(32);
+  const server = createBundleServer({ store: f.store, secret, hostSuffix: 'localhost', appOrigin: 'http://127.0.0.1:8080' });
+  try {
+    for (const h of [hashOnly, handWritten]) assert.equal((await call(server, 'GET', new URL(bundleUrl(secret, h, 'localhost', 9090)).host, '/')).status, 404);
+  } finally { f.store.close(); }
+});

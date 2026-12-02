@@ -18,11 +18,11 @@ const multiply = (a, b) => {
 };
 const sealed = row => { const { seal, ...data } = row; return digest(canonical(data)); };
 export const fixtureRates = Object.freeze({ model: 'fixture:text-v1', input_micros: 1, output_micros: 2, framing_tokens: 8 });
-export function priceRate({ model, inputMicrosPerMillion, outputMicrosPerMillion, framingTokens = 0 }) {
+export function priceRate({ model, inputMicrosPerMillion, outputMicrosPerMillion, cachedInputMicrosPerMillion = inputMicrosPerMillion, framingTokens = 0 }) {
   demand(typeof model === 'string' && model.length > 0, 'priced model required');
-  demand(integer(inputMicrosPerMillion) && integer(outputMicrosPerMillion) && integer(framingTokens), 'invalid provider price');
+  demand(integer(inputMicrosPerMillion) && integer(outputMicrosPerMillion) && integer(cachedInputMicrosPerMillion) && cachedInputMicrosPerMillion <= inputMicrosPerMillion && integer(framingTokens), 'invalid provider price');
   return Object.freeze({ model, input_micros_per_million: inputMicrosPerMillion,
-    output_micros_per_million: outputMicrosPerMillion, framing_tokens: framingTokens });
+    output_micros_per_million: outputMicrosPerMillion, cached_input_micros_per_million: cachedInputMicrosPerMillion, framing_tokens: framingTokens });
 }
 // Add only server-owned system text. framing_tokens remains the separately
 // reviewed allowance for provider-specific message framing and other overhead.
@@ -31,14 +31,17 @@ export function rateWithSystemText(rate, ...systems) {
   const systemBytes = Math.max(0, ...systems.map(system => Buffer.byteLength(system, 'utf8')));
   return Object.freeze({ ...rate, framing_tokens: add(rate.framing_tokens, systemBytes) });
 }
-const rateCost = (rate, input, output) => {
+const rateCost = (rate, input, output, cachedInput = 0) => {
+  demand(integer(cachedInput) && cachedInput <= input, 'invalid cached input usage');
   if (Number.isSafeInteger(rate.input_micros)) return add(multiply(input, rate.input_micros), multiply(output, rate.output_micros));
-  const numerator = add(multiply(input, rate.input_micros_per_million), multiply(output, rate.output_micros_per_million));
+  const cachedRate = rate.cached_input_micros_per_million ?? rate.input_micros_per_million;
+  const numerator = add(add(multiply(input - cachedInput, rate.input_micros_per_million), multiply(cachedInput, cachedRate)), multiply(output, rate.output_micros_per_million));
   return Math.ceil(numerator / 1_000_000);
 };
 const validRate = rate => rate && typeof rate.model === 'string' && integer(rate.framing_tokens)
   && ((integer(rate.input_micros) && integer(rate.output_micros))
-    || (integer(rate.input_micros_per_million) && integer(rate.output_micros_per_million)));
+    || (integer(rate.input_micros_per_million) && integer(rate.output_micros_per_million)
+      && (rate.cached_input_micros_per_million === undefined || (integer(rate.cached_input_micros_per_million) && rate.cached_input_micros_per_million <= rate.input_micros_per_million))));
 export const fixturePolicy = overrides => ({
   enabled: true, global_micros: 1_000_000, day_micros: 100_000, concurrency: 4,
   input_bytes: 8192, output_tokens: 1024, response_bytes: 8192, timeout_ms: 2000, ...overrides,
@@ -46,7 +49,10 @@ export const fixturePolicy = overrides => ({
 // Optional per-run ceilings. A price-zero model makes dollar caps vacuous, so an
 // operator can bound a run by call count and by total (worst-case) tokens too.
 // Absent means no extra ceiling, which keeps every stored policy valid.
-const OPTIONAL_LIMITS = ['max_calls_per_run', 'max_tokens_per_run'];
+// The open-door keys (visitor_*, network_*, open_*) only mean something when the open demo is on (app/open-demo.js).
+export const OPEN_DOOR_KEYS = Object.freeze(['visitor_day_micros', 'network_day_micros', 'open_builds_per_hour', 'visitor_builds_per_day',
+  'network_builds_per_day', 'open_visitors_per_day', 'open_visitors_per_network_day']);
+const OPTIONAL_LIMITS = ['max_calls_per_run', 'max_tokens_per_run', 'person_day_micros', ...OPEN_DOOR_KEYS];
 const validatePolicy = policy => {
   const expected = Object.keys(fixturePolicy()).sort();
   demand(canonical(Object.keys(policy).filter(key => !OPTIONAL_LIMITS.includes(key)).sort()) === canonical(expected), 'invalid gateway policy keys');
@@ -264,13 +270,59 @@ export class Ledger {
     });
   }
 
+  // Everything one person has spent (or has on hold) on one UTC day, across every lane. A builder receipt belongs to
+  // the person who posted the item it builds, so one visitor's tries can't be spread across the leader who approves them. The optional policy key person_day_micros bounds this sum.
+  personDayMicros(person, day, { builderRows = this.receipts() } = {}) {
+    let total = 0;
+    for (const row of this.effortReceipts().concat(this.questReceipts(), this.analysisReceipts())) {
+      if (row.person === person && row.day === day) total = add(total, row.charged_micros);
+    }
+    for (const row of builderRows) {
+      if (row.day !== day) continue;
+      if (this.itemOwner(row.item) === person) total = add(total, row.charged_micros);
+    }
+    return total;
+  }
+
+  itemOwner(item) { return this.db.prepare('SELECT actor FROM events WHERE item=? ORDER BY seq LIMIT 1').get(item)?.actor; }
+
+  // Open demo (app/open-demo.js): every person in a visitor's private cast maps to one visitor and one network. Without the
+  // table nobody maps, so every other deployment is unaffected.
+  openCohorts() {
+    if (!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='open_cohort'").get()) return new Map();
+    return new Map(this.db.prepare('SELECT person, visitor, net FROM open_cohort').all().map(row => [row.person, row]));
+  }
+
+  // What one visitor, and what everyone behind one network address, has spent or holds today. Persona accounts and session
+  // churn can't dodge it: the key is the visitor (all seven cast members) and the network, never the account.
+  openDoorMicros(day, { builderRows = this.receipts(), cohorts = this.openCohorts() } = {}) {
+    const byVisitor = new Map(), byNetwork = new Map();
+    const bump = (map, key, micros) => map.set(key, add(map.get(key) ?? 0, micros));
+    const count = (person, micros) => { const who = cohorts.get(person); if (who) { bump(byVisitor, who.visitor, micros); bump(byNetwork, who.net, micros); } };
+    for (const row of this.effortReceipts().concat(this.questReceipts(), this.analysisReceipts())) if (row.day === day) count(row.person, row.charged_micros);
+    for (const row of builderRows) if (row.day === day) count(this.itemOwner(row.item), row.charged_micros);
+    return { byVisitor, byNetwork, cohorts };
+  }
+
+  // The open-door spend caps, checked beside the per-person cap at every lane's admission. `fail` lets the Effort, Quest and
+  // analysis lanes raise their own budget error. A person outside any cast is not subject to these keys.
+  openDoorCheck(person, day, worst, policy, { builderRows = this.receipts(), fail = demand } = {}) {
+    if (policy.visitor_day_micros === undefined && policy.network_day_micros === undefined) return;
+    const totals = this.openDoorMicros(day, { builderRows });
+    const who = totals.cohorts.get(person);
+    if (!who) return;
+    if (policy.visitor_day_micros !== undefined) fail(add(totals.byVisitor.get(who.visitor) ?? 0, worst) <= policy.visitor_day_micros, 'visitor daily cap exceeded');
+    if (policy.network_day_micros !== undefined) fail(add(totals.byNetwork.get(who.net) ?? 0, worst) <= policy.network_day_micros, 'network daily cap exceeded');
+  }
+
   allMeteredReceipts() { return this.receipts().concat(this.questReceipts(), this.effortReceipts(), this.analysisReceipts()); }
 
   cost(row, usage) {
-    demand(usage && canonical(Object.keys(usage).sort()) === canonical(['input_tokens', 'output_tokens']), 'invalid usage keys');
-    demand(integer(usage.input_tokens, row.input_bound) && integer(usage.output_tokens, row.output_bound), 'invalid usage');
+    demand(usage && canonical(Object.keys(usage).sort()) === canonical(['cached_input_tokens', 'input_tokens', 'output_tokens'].filter(key => usage[key] !== undefined)), 'invalid usage keys');
+    demand(integer(usage.input_tokens, row.input_bound) && integer(usage.output_tokens, row.output_bound)
+      && (usage.cached_input_tokens === undefined || integer(usage.cached_input_tokens, usage.input_tokens)), 'invalid usage');
     const rate = JSON.parse(row.rate);
-    return rateCost(rate, usage.input_tokens, usage.output_tokens);
+    return rateCost(rate, usage.input_tokens, usage.output_tokens, usage.cached_input_tokens || 0);
   }
 
   reserve(raw, idem, input) {
@@ -301,6 +353,10 @@ export class Ledger {
         const spent = mine.reduce((n, row) => add(n, add(row.input_bound, row.output_bound)), 0);
         demand(add(spent, add(inputBound, input.max_output_tokens)) <= policy.max_tokens_per_run, 'run token limit exceeded');
       }
+      if (policy.person_day_micros !== undefined) {
+        demand(add(this.personDayMicros(this.itemOwner(run.item), day, { builderRows: rows }), worst) <= policy.person_day_micros, 'person daily cap exceeded');
+      }
+      this.openDoorCheck(this.itemOwner(run.item), day, worst, policy, { builderRows: rows });
       const combined = this.allMeteredReceipts();
       demand(add(sum(combined), worst) <= policy.global_micros, 'global cap exceeded');
       demand(add(sum(combined.filter(row => row.day === day)), worst) <= policy.day_micros, 'day cap exceeded');

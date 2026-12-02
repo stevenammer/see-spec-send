@@ -1,0 +1,17 @@
+# Live lane nightly backup of /var/lib/sss-live (the live database, spend ledger and gateway policy). It replaces
+# sss-demo-backup for a live install. The old unit pointed SSS_BACKUP_DIR at a folder owned by another uid, so the live tools
+# container (which runs as the sss user's uid, from demo.env) could not write to it. Here the unit runs as the same user that runs
+# docker compose (it must read demo.env, which is not world-readable), and the backup folder is owned by sss.
+[Unit]
+Description=See Spec Send live lane nightly backup
+After=docker.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/opt/see-spec-send/deploy/hosted-demo
+# demo.env (SSS_MODE=live, SSS_DATA_DIR=/var/lib/sss-live) makes demo.sh use compose.live.yaml, so the tools container mounts
+# the live data folder. Create the backup folder once: sudo install -d -m 0750 -o sss -g sss /var/backups/sss-live
+Environment=SSS_BACKUP_DIR=/var/backups/sss-live SSS_BACKUP_KEEP=7 SSS_DATA_DIR=/var/lib/sss-live
+ExecStart=/opt/see-spec-send/deploy/hosted-demo/backup.sh
+TimeoutStartSec=300

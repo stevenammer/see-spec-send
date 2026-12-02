@@ -11,10 +11,10 @@ const realModel = model => String(model || '').replace(/^(google|vertex)\//, '')
 const asText = value => typeof value === 'string' ? value : Array.isArray(value) ? value.map(part => part?.text ?? '').join('') : '';
 export const modelUrl = model => `https://${HOST}/v1/publishers/google/models/${encodeURIComponent(realModel(model))}:generateContent`;
 
-// Gemini 3 takes a named thinking level and no sampling controls. Earlier models take a numeric budget.
+// Gemini 3 and 4 take a named thinking level and no sampling controls. Earlier models take a numeric budget.
 export function generationConfig(model, maxTokens, level = 'low') {
   const config = { maxOutputTokens: maxTokens };
-  if (/^gemini-3(?:\.|$)/.test(realModel(model))) config.thinkingConfig = { thinkingLevel: level };
+  if (/^gemini-[34](?:\.|-)/.test(realModel(model))) config.thinkingConfig = { thinkingLevel: level };
   else if (!/pro/i.test(realModel(model))) config.thinkingConfig = { thinkingBudget: 0 };
   return config;
 }
@@ -80,7 +80,8 @@ export function fromGemini(data, { signatures = new Map(), model = 'gemini' } = 
     return { id, type: 'function', function: { name: part.functionCall.name, arguments: JSON.stringify(part.functionCall.args ?? {}) } };
   });
   const meta = data?.usageMetadata || {};
-  const usage = { prompt_tokens: meta.promptTokenCount ?? 0, completion_tokens: (meta.candidatesTokenCount ?? 0) + (meta.thoughtsTokenCount ?? 0) };
+  const usage = { prompt_tokens: meta.promptTokenCount ?? 0, completion_tokens: (meta.candidatesTokenCount ?? 0) + (meta.thoughtsTokenCount ?? 0),
+    ...(Number.isSafeInteger(meta.cachedContentTokenCount) && meta.cachedContentTokenCount >= 0 ? { cached_input_tokens: meta.cachedContentTokenCount } : {}) };
   const finish = calls.length ? 'tool_calls' : candidate?.finishReason === 'MAX_TOKENS' ? 'length' : 'stop';
   return { id: `chatcmpl-${randomBytes(6).toString('hex')}`, object: 'chat.completion', model, choices: [{ index: 0, message: { role: 'assistant', content: text || null, ...(calls.length ? { tool_calls: calls } : {}) }, finish_reason: finish }], usage };
 }
@@ -101,14 +102,14 @@ export function geminiNative(config) {
     // Optional debugging: onHttpError({ status, text }) receives Google's own error text, which jsonRequest otherwise hides.
     const connector = config.onHttpError ? async (url, options) => { const response = await (config.connector || pinnedFetch)(url, options);
       if (response.ok) return response; const text = await new Response(response.body).text(); config.onHttpError({ status: response.status, text }); return { ok: false, status: response.status, body: null }; } : config.connector;
-    const data = await jsonRequest(modelUrl(model), { hosts: [HOST], allowPrivate: config.allowPrivate, resolver: config.resolver, connector, headers: { 'x-goog-api-key': config.apiKey },
+    const data = await jsonRequest(config.urlForModel ? config.urlForModel(model) : modelUrl(model), { hosts: [config.hostForModel ? config.hostForModel(model) : config.host || HOST], allowPrivate: config.allowPrivate, resolver: config.resolver, connector, headers: { 'x-goog-api-key': config.apiKey },
       body: toGemini({ ...request, model }, { signatures, level: config.thinkingLevel }), timeoutMs: config.timeoutMs || 120_000, requestBytes: config.requestBytes || 700_000, responseBytes: config.responseBytes || 1_000_000, signal: request.signal });
     return fromGemini(data, { signatures, model });
   };
   return {
     async complete(request) {
       const completion = await send({ model: request.model, messages: [...(request.system ? [{ role: 'system', content: request.system }] : []), ...request.messages], max_tokens: request.maxOutputTokens, signal: request.signal });
-      return validateCompletion({ text: completion.choices[0].message.content || '', usage: { inputTokens: completion.usage.prompt_tokens, outputTokens: completion.usage.completion_tokens } });
+      return validateCompletion({ text: completion.choices[0].message.content || '', usage: { inputTokens: completion.usage.prompt_tokens, outputTokens: completion.usage.completion_tokens, cachedInputTokens: completion.usage.cached_input_tokens } });
     },
     async chat(request) {
       const completion = await send({ ...request, signal: request.signal });

@@ -34,7 +34,7 @@ export function effortAllowance(store, person, item, clock = Date.now) {
 }
 
 export class EffortGateway {
-  constructor(ledger, provider, { clock = Date.now } = {}) { demand(typeof provider === 'function', 'Effort provider required'); this.ledger = ledger; this.store = ledger.store; this.db = ledger.db; this.provider = provider; this.clock = clock; }
+  constructor(ledger, provider, { clock = Date.now, screen } = {}) { this.screen = screen; demand(typeof provider === 'function', 'Effort provider required'); this.ledger = ledger; this.store = ledger.store; this.db = ledger.db; this.provider = provider; this.clock = clock; }
   receipts() { return this.ledger.effortReceipts(); }
   reserve(person, idem, input, item, job) {
     demand(typeof person === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(person), 'invalid Effort person');
@@ -56,6 +56,8 @@ export class EffortGateway {
       limit(mine.filter(sameClass).length < (automatic ? EFFORT_LIMITS.automatic_calls_per_person_day : EFFORT_LIMITS.calls_per_person_day), automatic ? 'automatic daily call limit' : 'mention daily call limit');
       limit(itemCalls.filter(sameClass).length < (automatic ? EFFORT_LIMITS.automatic_calls_per_item_day : EFFORT_LIMITS.calls_per_item_day), automatic ? 'automatic item call limit' : 'mention item call limit');
       limit(sum(mine) + worst <= EFFORT_LIMITS.person_day_micros, 'person daily budget exceeded');
+      if (policy.person_day_micros !== undefined) limit(this.ledger.personDayMicros(person, day) + worst <= policy.person_day_micros, 'person daily cap exceeded');
+      this.ledger.openDoorCheck(person, day, worst, policy, { fail: limit });
       const combined = this.ledger.allMeteredReceipts();
       limit(sum(combined) + worst <= policy.global_micros, 'global cap exceeded');
       limit(sum(combined.filter(row => row.day === day)) + worst <= policy.day_micros, 'day cap exceeded');
@@ -66,6 +68,8 @@ export class EffortGateway {
   }
   update(row, changes) { const next = { ...row, ...changes }; next.seal = seal(next); this.db.prepare('UPDATE gateway_effort_receipts SET state=?,charged_micros=?,usage=?,outcome=?,seal=? WHERE id=?').run(next.state, next.charged_micros, next.usage, next.outcome, next.seal, next.id); return next; }
   async call(person, idem = randomUUID(), input, item, job) {
+    // Held before a receipt exists, so a held text costs nothing and never reaches the provider.
+    if (this.screen) await this.screen.guard(String(input?.input ?? ''));
     const { row, fresh } = this.reserve(person, idem, input, item, job); if (!fresh) return this.outcome(row);
     this.update(row, { state: 'dispatched' });
     try { const result = await this.provider(Object.freeze({ ...input }), { id: row.id, person, item, job });

@@ -57,3 +57,4 @@ export function serviceAccountTokens({ keyFile, clock = Date.now, tokenUri = nul
 
 export const vertexUrl = ({ project, location }) => `https://${location === 'global' ? '' : `${location}-`}aiplatform.googleapis.com/v1/projects/${project}/locations/${location}/endpoints/openapi/chat/completions`;
 export const vertexHost = ({ location }) => `${location === 'global' ? '' : `${location}-`}aiplatform.googleapis.com`;
+export const vertexGenerateContentUrl = ({ project, location, model }) => `https://${vertexHost({ location })}/v1/projects/${encodeURIComponent(String(project))}/locations/${location}/publishers/google/models/${encodeURIComponent(String(model).replace(/^(google|vertex)\//, ''))}:generateContent`;

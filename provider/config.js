@@ -5,9 +5,11 @@ import { serviceAccountTokens } from './vertex.js';
 import { AZURE_API_VERSION_SHAPE, AZURE_DEPLOYMENT, AZURE_DOMAINS, AZURE_RESOURCE, ENTRA_CLIENT, ENTRA_TENANT, entraTokens } from './azure.js';
 import { checkPreset } from './presets.js';
 import { priceRate } from '../gateway/ledger.js';
+import { guardProvider, screenFromEnv } from './privacy.js';
 
 const kinds = Object.keys(adapters);
 const integer = value => Number.isSafeInteger(value) && value >= 0;
+const VERTEX_PROJECT = /^(?:[a-z][a-z0-9-]{4,28}[a-z0-9]|\d{6,20})$/;
 // Defaults to the directory of the database, so the file doesn't depend on where the CLI was started.
 export const configPath = env => env.SSS_PROVIDERS_FILE
   ? resolve(env.SSS_PROVIDERS_FILE)
@@ -65,15 +67,19 @@ export function validateProvider(provider) {
     const viaAccount = typeof provider.serviceAccountFile === 'string';
     const viaKey = Boolean(provider.apiKeyEnv || provider.apiKeyFile);
     if (typeof provider.model !== 'string' || !provider.model || viaAccount === viaKey) throw Error('invalid Vertex provider');
-    if (viaAccount && (!provider.serviceAccountFile.startsWith('/') || typeof provider.project !== 'string' || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(provider.project)
+    if (viaAccount && (!provider.serviceAccountFile.startsWith('/') || typeof provider.project !== 'string' || !VERTEX_PROJECT.test(provider.project)
       || typeof provider.location !== 'string' || !/^([a-z]+-[a-z]+\d+|global)$/.test(provider.location))) throw Error('invalid Vertex provider');
     if (viaKey && provider.apiKeyEnv && provider.apiKeyFile) throw Error('choose one provider credential reference');
+    if (viaKey && (provider.project !== undefined || provider.location !== undefined)
+      && (typeof provider.project !== 'string' || !VERTEX_PROJECT.test(provider.project)
+        || typeof provider.location !== 'string' || !/^([a-z]+-[a-z]+\d+|global)$/.test(provider.location))) throw Error('invalid Vertex provider');
     if (viaKey && provider.apiKeyEnv && !/^[A-Z_][A-Z0-9_]*$/.test(provider.apiKeyEnv)) throw Error('invalid API key environment name');
     if (viaKey && provider.apiKeyFile && (typeof provider.apiKeyFile !== 'string' || !provider.apiKeyFile.startsWith('/'))) throw Error('API key file must be absolute');
     if (['apiKey', 'private_key', 'privateKey', 'credentials', 'access_token'].some(key => Object.hasOwn(provider, key))) throw Error('Vertex providers name a credential file or variable, not a key');
   } else if (provider.kind === 'azure') validateAzure(provider);
   else if (typeof provider.model !== 'string' || !provider.model) throw Error('invalid provider');
-  if (!provider.price || !integer(provider.price.inputMicrosPerMillion) || !integer(provider.price.outputMicrosPerMillion)) throw Error('priced provider required');
+  if (!provider.price || !integer(provider.price.inputMicrosPerMillion) || !integer(provider.price.outputMicrosPerMillion)
+    || (provider.price.cachedInputMicrosPerMillion !== undefined && (!integer(provider.price.cachedInputMicrosPerMillion) || provider.price.cachedInputMicrosPerMillion > provider.price.inputMicrosPerMillion))) throw Error('priced provider required');
   if (provider.maxTokensField !== undefined && (!['openai', 'azure'].includes(provider.kind) || !['max_tokens', 'max_completion_tokens'].includes(provider.maxTokensField))) throw Error('invalid output token field');
   // An entry made from a preset must still match that preset's pinned URL, hosts and price rules.
   if (provider.preset !== undefined) checkPreset(provider);
@@ -86,7 +92,9 @@ export function validateProvider(provider) {
   return provider;
 }
 export function saveProviders(data, env = process.env) { const file = configPath(env); writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 }); chmodSync(file, 0o600); }
-export function providerFor(name, env = process.env) {
+// Every provider handed out is wrapped by the local privacy screen when it is on (see provider/privacy.js).
+export function providerFor(name, env = process.env) { return guardProvider(rawProviderFor(name, env), screenFromEnv(env)); }
+function rawProviderFor(name, env = process.env) {
   const provider = readProviders(env).providers.find(entry => entry.name === name && entry.enabled); if (!provider) throw Error('provider is not enabled');
   if (provider.kind === 'bedrock') {
     const { AWS_ACCESS_KEY_ID: accessKeyId, AWS_SECRET_ACCESS_KEY: secretAccessKey, AWS_SESSION_TOKEN: sessionToken } = env;

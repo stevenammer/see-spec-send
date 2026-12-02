@@ -6,7 +6,7 @@ import { createVerify, generateKeyPairSync } from 'node:crypto';
 import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { serviceAccountTokens, vertexHost, vertexUrl } from '../provider/vertex.js';
+import { serviceAccountTokens, vertexHost, vertexUrl, vertexGenerateContentUrl } from '../provider/vertex.js';
 import { vertex } from '../provider/adapters.js';
 import { validateProvider } from '../provider/config.js';
 
@@ -74,8 +74,10 @@ test('a key file other people can read is refused, and a refused sign-in never s
 test('a Vertex provider is configured with a project, a location and a service account file, never a key', () => {
   const good = { name: 'vertex', kind: 'vertex', enabled: true, project: 'example-project', location: 'us-central1', model: 'google/gemini-2.5-flash', serviceAccountFile: '/etc/sss/sa.json', price: { inputMicrosPerMillion: 300000, outputMicrosPerMillion: 2500000 } };
   assert.doesNotThrow(() => validateProvider(good));
+  assert.doesNotThrow(() => validateProvider({ ...good, apiKeyEnv: 'VERTEX_API_KEY', serviceAccountFile: undefined, project: '123456789012' }), 'an express-mode project number is accepted');
   for (const bad of [{ ...good, apiKey: 'x' }, { ...good, private_key: 'x' }, { ...good, project: 'Bad Project' }, { ...good, location: 'moon' }, { ...good, serviceAccountFile: 'sa.json' }, { ...good, price: undefined }])
     assert.throws(() => validateProvider(bad), /Vertex|priced|invalid/);
   assert.equal(vertexUrl({ project: 'p-12345', location: 'us-central1' }), 'https://us-central1-aiplatform.googleapis.com/v1/projects/p-12345/locations/us-central1/endpoints/openapi/chat/completions');
   assert.equal(vertexHost({ location: 'global' }), 'aiplatform.googleapis.com');
+  assert.equal(vertexGenerateContentUrl({ project: 'p-12345', location: 'global', model: 'gemini-4-hydrogen' }), 'https://aiplatform.googleapis.com/v1/projects/p-12345/locations/global/publishers/google/models/gemini-4-hydrogen:generateContent');
 });

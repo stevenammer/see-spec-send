@@ -1,0 +1,31 @@
+# Live lane: the container builder worker. It starts network-less builder containers through the Docker socket (root on this
+# host, see docs/ADMIN.md), so it runs as the dedicated `sss` user on a VM that holds nothing else. It has NO model key.
+[Unit]
+Description=See Spec Send live lane: container builder worker (no model key)
+After=sss-live-gateway.service docker.service
+Requires=sss-live-gateway.service
+PartOf=sss-live.target
+
+[Service]
+Type=simple
+User=sss
+Group=sss
+SupplementaryGroups=docker
+WorkingDirectory=/opt/see-spec-send
+Environment=SSS_DB=/var/lib/sss-live/sss.db
+Environment=NODE_ENV=production
+Environment=DOCKER_CONFIG=/var/lib/sss-live/.docker
+# The worker exits if the socket is missing, so wait for the gateway to create it.
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 30); do [ -S /var/lib/sss-live-run/gateway.sock ] && exit 0; sleep 1; done; exit 1'
+ExecStart=/opt/node/bin/node /opt/see-spec-send/cli.js worker --builder container --gateway-socket /var/lib/sss-live-run/gateway.sock --builder-root /var/lib/sss-live/builds --builder-max-output 8192
+Restart=always
+RestartSec=3
+ReadWritePaths=/var/lib/sss-live
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+MemoryMax=300M
+
+[Install]
+WantedBy=sss-live.target

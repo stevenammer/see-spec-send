@@ -1,0 +1,41 @@
+# Live lane: the metering gateway. The ONLY unit that holds the Vertex key, and the same process answers Effort and SPEC-draft
+# jobs, so the key exists in one process. Install: docs/DEPLOY_LIVE_DEMO.md. Paths assume /opt/see-spec-send, Node in /opt/node,
+# the service user `sss` and /var/lib/sss-live. /etc/see-spec-send/gateway.env is root-owned, mode 0600, one line: VERTEX_API_KEY=...
+[Unit]
+Description=See Spec Send live lane: metering gateway (holds the model key)
+After=network-online.target
+Wants=network-online.target
+PartOf=sss-live.target
+
+[Service]
+Type=simple
+User=sss
+Group=sss
+WorkingDirectory=/opt/see-spec-send
+Environment=SSS_DB=/var/lib/sss-live/sss.db
+Environment=NODE_ENV=production
+# Local privacy screen (docs/DEPLOY_LIVE_DEMO.md): text is checked on the Oracle box before it can reach the cloud model. If the
+# local model is down the gateway holds rather than sends.
+Environment=SSS_PRIVACY_SCREEN=formats
+Environment=SSS_PRIVACY_MODEL_URL=http://PRIVACY_MODEL_HOST:18089/v1
+Environment=SSS_PRIVACY_TIMEOUT_MS=20000
+# systemd reads this file as root before it drops to User=sss; the service user cannot read the file itself.
+EnvironmentFile=/etc/see-spec-send/gateway.env
+# Refuse to start with a policy or provider that breaks a rule (day cap over $15, no per-person cap, wrong provider).
+ExecStartPre=/opt/node/bin/node /opt/see-spec-send/deploy/hosted-demo/live-profile.js verify
+ExecStart=/opt/node/bin/node /opt/see-spec-send/cli.js gateway serve --socket /var/lib/sss-live-run/gateway.sock --name vertex-live --with-effort --effort-provider vertex-live
+Restart=on-failure
+RestartSec=5
+ReadWritePaths=/var/lib/sss-live /var/lib/sss-live-run
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=400M
+
+[Install]
+WantedBy=sss-live.target

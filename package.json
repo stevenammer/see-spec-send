@@ -25,6 +25,7 @@
     "test:failover": "node scripts/failover-drill.mjs",
     "test:failover-stream": "node scripts/failover-drill-stream.mjs",
     "test:builder-judge": "node scripts/builder-eval.mjs --selftest",
+    "test:builder-model-race": "node scripts/builder-model-race.mjs --selftest",
     "eval:builder": "node scripts/builder-eval.mjs --run",
     "load": "node scripts/load.mjs",
     "test:hostile-render": "node test/e2e/hostile-render.e2e.mjs",

@@ -1,0 +1,11 @@
+[Unit]
+Description=See Spec Send live lane backup at 23:30 UTC (before the 00:00 reset)
+
+[Timer]
+OnCalendar=*-*-* 23:30:00 UTC
+AccuracySec=1s
+Persistent=false
+Unit=sss-live-backup.service
+
+[Install]
+WantedBy=timers.target

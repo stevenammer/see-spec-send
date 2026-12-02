@@ -6,6 +6,7 @@ import { EFFORT_LIMITS } from '../gateway/effort.js';
 import { parseSpecDraft, SPEC_DRAFT_PREFIX } from '../effort/spec.js';
 import { NOT_BUILT_LABEL } from '../core/machine.js';
 import { shell } from './layout.js';
+import { redactFormats } from '../provider/privacy.js';
 const escape = value =>
   String(value ?? '').replace(
     /[&<>"']/g,
@@ -75,10 +76,15 @@ export function wordsPage(viewer = { signedOut: true }) {
 <div><dt>Shelved</dt><dd>Closed on purpose, with a written reason that stays on the record.</dd></div></dl><p><a href="/">Back</a></p>`, viewer);
 }
 
-export function signInPage({ oidc = false, password = true } = {}) {
+// The open demo's door: one button, no email, no password. It says what happens to what you type before you press it.
+const openDoor = open => (open ? (open.resting
+  ? '<section class="open-door" aria-label="Try the demo"><h2>The demo is resting</h2><p>Today\'s share of the demo\'s AI budget is used up, or the demo has been stopped for now. Come back tomorrow: it wakes at 00:00 UTC and starts fresh.</p></section>'
+  : '<section class="open-door" aria-label="Try the demo"><h2>Try it now, no account</h2><p>You get a private copy of a small made-up workplace: seven invented people and four stories. Post a problem, write the spec with AI help, then take another person\'s seat to approve it, watch a real try get built, and say whether it helps. The product\'s rule is that whoever wrote the work can\'t approve it or vote on it, so you play the other parts yourself, and every page tells you which seat you are in.</p><ul><li>What you type is sent to Google\'s Gemini model, and the person who runs this demo can read it. Don\'t type anything real.</li><li>It is capped: each visitor and each network gets a small share of a hard daily budget. When it runs out, the demo rests until tomorrow.</li><li>Everything is wiped at 00:00 UTC every day.</li></ul><form data-api="/api/open/enter" data-next="/"><button>Start the demo</button></form></section>') : '');
+
+export function signInPage({ oidc = false, password = true, open = null } = {}) {
   return shell(
     'Sign in',
-    `<h1>Sign in</h1><p class="intro">See / Spec / Send is a way for a team to fix the problems everyone already knows about. Someone posts the problem, writes what a fix has to do, and a leader decides. Nothing counts as done until the people who do the work say it helped. <a href="/words">What do these words mean?</a></p>${password ? '<form data-api="/api/login" data-next="/"><label>Your ID<input name="id" required autocomplete="username"></label><label>Password<input name="password" type="password" required autocomplete="current-password"></label><button>Sign in</button></form>' : ''}${oidc ? `<p><a class="button${password ? ' secondary' : ''}" href="/api/oidc/start">Sign in with your organization</a></p>` : ''}<p>New here? <a href="/redeem">Redeem an invite</a>.</p>`,
+    `${openDoor(open)}<h1>Sign in</h1><p class="intro">See / Spec / Send is a way for a team to fix the problems everyone already knows about. Someone posts the problem, writes what a fix has to do, and a leader decides. Nothing counts as done until the people who do the work say it helped. <a href="/words">What do these words mean?</a></p>${password ? '<form data-api="/api/login" data-next="/"><label>Your ID<input name="id" required autocomplete="username"></label><label>Password<input name="password" type="password" required autocomplete="current-password"></label><button>Sign in</button></form>' : ''}${oidc ? `<p><a class="button${password ? ' secondary' : ''}" href="/api/oidc/start">Sign in with your organization</a></p>` : ''}<p>New here? <a href="/redeem">Redeem an invite</a>.</p>`,
     { signedOut: true },
   );
 }
@@ -187,7 +193,9 @@ export function scopeFields(scope = {}) {
 
 // Approving needs fresh proof of who is at the keyboard. A password session re-enters the password; a single-sign-on session
 // signs in again at the identity provider, which the page script starts when the person presses the button.
-const stepupField = item => (item.ssoStepup
+const stepupField = item => (item.demoStepup
+  ? '<p data-demo-stepup="true"><strong>Demo only:</strong> there is no password in this demo. Pressing the button is your confirmation, once, as the person whose seat you are in.</p>'
+  : item.ssoStepup
   ? (item.ssoStepupFresh
     ? '<p data-sso-ready="true">You signed in again just now. Press the button to approve.</p>'
     : '<p>Approving asks you to sign in again with your organization account first. You will come back to this page.</p>')
@@ -197,7 +205,7 @@ export function itemPage(item, events, person, leader) {
   const context = item.context;
   const firstEvent = events[0];
   const rules2 = context.rules >= 2;
-  const problem = events.filter(event => event.type === 'revised').at(-1)?.text || firstEvent?.original || events.find(event => event.type === 'checked' || event.type === 'seen')?.problem || '';
+  const problem = redactFormats(events.filter(event => event.type === 'revised').at(-1)?.text || firstEvent?.original || events.find(event => event.type === 'checked' || event.type === 'seen')?.problem || '');
   const current = events.at(-1);
   const updateSection = (item.annexes || []).length ? `<section id="reanalysis-updates"><h2>Updates since this was frozen</h2>${item.annexes.map(row => `<article><p><strong>Found by Effort (AI)</strong>, ${escape(row.at)}. ${escape(row.body.statement)}</p><p>What is new: ${escape((row.body.what_is_new || []).join(' '))}</p><p>It bears on: ${escape((row.body.bears_on || []).join(' '))}</p><p>Why matched: ${escape(row.body.why_matched)}</p><p>What is not known: ${escape((row.body.not_known || []).join(' '))}</p><form data-annex-response="${escape(row.hash)}"><button name="kind" value="relevant">Relevant</button><button name="kind" value="not_relevant">Not relevant</button><button name="kind" value="mute">Mute my pings</button></form>${(context.steward === person || firstEvent?.actor === person) ? `<form data-renew="${escape(row.hash)}"><label>What is new since the last decision?<input name="what_is_new" required maxlength="2000" value="${escape((row.body.what_is_new || []).join(' '))}"></label><label>Reason<input name="reason" required maxlength="2000"></label><button>Ask for a new decision</button></form>` : ''}</article>`).join('')}</section>` : '';
   const decisionActors = events.filter(event => ['approved', 'returned', 'not_built', 'decided', 'experiment_not_helpful', 'op_withdrew'].includes(event.type)).map(event => event.actor);
@@ -276,7 +284,7 @@ export function itemPage(item, events, person, leader) {
     const frameSandbox = modelTry ? 'sandbox=""' : 'sandbox="allow-scripts"';
     // allow-same-origin is safe here only because bundleFrameUrl is a different origin from the app.
     const frame = item.bundleFrameUrl && modelTry
-      ? `<iframe title="Playable try" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer" src="${escape(item.bundleFrameUrl)}"></iframe>`
+      ? `<iframe title="Playable try" ${item.bundleStatic ? 'sandbox=""' : 'sandbox="allow-scripts allow-same-origin"'} referrerpolicy="no-referrer" src="${escape(item.bundleFrameUrl)}"></iframe>`
       : `<iframe title="Playable try" ${frameSandbox} src="/api/items/${encodeURIComponent(item.id)}/artifact/${encodeURIComponent(context.artifact)}"></iframe>`;
     const alreadySaid = context.helpers.includes(person);
     action = item.state === 'HELPS'
@@ -409,7 +417,10 @@ export function itemPage(item, events, person, leader) {
     card('Withdraw this request', withdraw, ' danger-zone'),
   ].join('');
   const more = cards ? `<section class="more" aria-labelledby="more-actions"><h2 id="more-actions">More actions</h2>${cards}</section>` : '';
-  const head = `<div class="item-head"><p class="stage">${context.rules === 3 && !context.activePost && context.phase === 'SPECCED' ? 'Branch frozen' : stages[item.state]}</p><h1 class="item-title">${escape(problem)}</h1>` +
+  const privacyNotice = item.privacy ? `<p class="privacy-status">${item.privacy.state === 'held'
+    ? (item.privacy.yours ? 'This item is held for a privacy check. It is visible only to you and administrators until you edit it or, when allowed in the fictional demo, confirm it is made up.' : 'This item is held for a privacy check.')
+    : 'This item is not yet AI-checked. It remains visible, but AI features wait for the local privacy check to pass.'}</p>` : '';
+  const head = `<div class="item-head"><p class="stage">${context.rules === 3 && !context.activePost && context.phase === 'SPECCED' ? 'Branch frozen' : stages[item.state]}</p><h1 class="item-title">${escape(problem)}</h1>${privacyNotice}` +
     `<p class="meta">Originator: <a href="/people/${encodeURIComponent(context.originator || context.steward)}">${escape(context.originator || context.steward)}</a>. Current steward: <a href="/people/${encodeURIComponent(context.steward)}">${escape(context.steward)}</a>.</p><p class="meta"><a href="/items/${encodeURIComponent(item.id)}/related">Discover related work</a></p>${handoffLink}</div>`;
   return shell(
     problem,

@@ -179,6 +179,38 @@ export class Store {
         reason TEXT NOT NULL, actor TEXT NOT NULL, created_at TEXT NOT NULL, released_at TEXT, released_by TEXT,
         PRIMARY KEY(target_kind,target_id));`);
   }
+  migratePrivacyQuarantine() {
+    this.db.exec(`CREATE TABLE IF NOT EXISTS privacy_quarantine(
+      item TEXT PRIMARY KEY, author TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','held')), hold_id TEXT,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS privacy_quarantine_audit(
+      seq INTEGER PRIMARY KEY AUTOINCREMENT, item TEXT NOT NULL, category TEXT NOT NULL, at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS privacy_quarantine_audit_item ON privacy_quarantine_audit(item,seq);`);
+  }
+  privacyQuarantine(item) { return this.db.prepare('SELECT item,author,state,hold_id,updated_at FROM privacy_quarantine WHERE item=?').get(item) || null; }
+  setPrivacyPending(item, author, at) {
+    this.db.prepare(`INSERT INTO privacy_quarantine(item,author,state,hold_id,updated_at) VALUES(?,?,'pending',NULL,?)
+      ON CONFLICT(item) DO UPDATE SET author=excluded.author,state='pending',hold_id=NULL,updated_at=excluded.updated_at`).run(item, author, at);
+  }
+  quarantinePrivacy(item, author, hold, at) {
+    const category = Object.keys(hold.categories || {}).sort().join(',');
+    if (!category) throw Error('privacy quarantine needs a category');
+    this.db.prepare(`INSERT INTO privacy_quarantine(item,author,state,hold_id,updated_at) VALUES(?,?,'held',?,?)
+      ON CONFLICT(item) DO UPDATE SET author=excluded.author,state='held',hold_id=excluded.hold_id,updated_at=excluded.updated_at`).run(item, author, hold.hold_id, at);
+    this.db.prepare('INSERT INTO privacy_quarantine_audit(item,category,at) VALUES(?,?,?)').run(item, category, at);
+  }
+  clearPrivacyQuarantine(item) { this.db.prepare('DELETE FROM privacy_quarantine WHERE item=?').run(item); }
+  privacyQuarantinedTextIn(text) {
+    if (typeof text !== 'string') return false;
+    const rows = this.db.prepare(`SELECT q.item,b.bytes FROM privacy_quarantine q
+      JOIN events e ON e.item=q.item JOIN bodies b ON b.hash=e.body_hash WHERE b.erased=0`).all();
+    const strings = value => typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(strings) : [];
+    return rows.some(row => {
+      try { return strings(JSON.parse(row.bytes)).some(value => value.length >= 8 && text.includes(value)); } catch { return false; }
+    });
+  }
   retentionSettings() { return Object.fromEntries(this.db.prepare('SELECT kind,days FROM retention_settings ORDER BY kind').all().map(row => [row.kind, row.days])); }
   setRetention(kind, days) {
     if (!['comments', 'ledger_answers', 'closeout_artifacts', 'receipts'].includes(kind) || !Number.isSafeInteger(days) || days < 0 || days > 36500) throw invalid('invalid retention setting');

@@ -95,7 +95,7 @@ export function builtInBuilderRegistry(store) {
   return registryFor([
     ['fixture', manifest, () => new FakeAdapter(store)],
     ['container', manifest, options => {
-      if (Object.keys(options).some(key => !['gatewaySocket', 'root', 'providerEnv'].includes(key))) fail('unsupported container option');
+      if (Object.keys(options).some(key => !['gatewaySocket', 'root', 'providerEnv', 'maxOutputTokens'].includes(key))) fail('unsupported container option');
       return new ContainerAdapter(store, options);
     }],
     ['opencode', manifest, options => {

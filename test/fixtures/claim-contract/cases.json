@@ -1,0 +1,1070 @@
+{
+  "note": "Synthetic. Expected results are written from the claim-contract rules, not copied from program output. Expected by spec, to be blind-checked by a second Claude pass.",
+  "cases": [
+    {
+      "name": "supported: a fresh documented source supports the claim",
+      "opts": {
+        "item": "demo",
+        "asOf": "2026-12-01T00:00:00Z",
+        "actors": {
+          "ana": "person"
+        }
+      },
+      "events": [
+        {
+          "seq": 1,
+          "body_hash": "h1",
+          "type": "posted",
+          "actor": "ana",
+          "at": "2026-11-20T00:00:00Z",
+          "evidence": [
+            {
+              "kind": "documented",
+              "url": "https://example.test/a",
+              "claim": "The queue report shows 40 open items."
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "claims": [
+          {
+            "text": "The queue report shows 40 open items.",
+            "kind": "evidence",
+            "authority": "observed",
+            "lifecycle": "active",
+            "evidentialStatus": "supported",
+            "redaction": null,
+            "sources": [
+              "available"
+            ],
+            "stale": false
+          }
+        ],
+        "links": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "reported: a reported claim stays unverified",
+      "opts": {
+        "item": "demo",
+        "asOf": "2026-12-01T00:00:00Z",
+        "actors": {
+          "ana": "person"
+        }
+      },
+      "events": [
+        {
+          "seq": 1,
+          "body_hash": "h1",
+          "type": "posted",
+          "actor": "ana",
+          "at": "2026-11-25T00:00:00Z",
+          "evidence": [
+            {
+              "kind": "reported",
+              "url": "https://example.test/b",
+              "claim": "A caller said the page timed out.",
+              "reported_by": "ana"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "claims": [
+          {
+            "text": "A caller said the page timed out.",
+            "kind": "evidence",
+            "authority": "observed",
+            "lifecycle": "active",
+            "evidentialStatus": "unverified",
+            "redaction": null,
+            "sources": [
+              "available"
+            ],
+            "stale": false
+          }
+        ],
+        "links": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "unknown: an assumption with no source says so, and an open question is unknown",
+      "opts": {
+        "item": "demo",
+        "asOf": "2026-12-01T00:00:00Z",
+        "actors": {
+          "ana": "person"
+        }
+      },
+      "events": [
+        {
+          "seq": 2,
+          "body_hash": "h2",
+          "type": "specced",
+          "actor": "ana",
+          "at": "2026-11-28T00:00:00Z",
+          "ledger": [
+            {
+              "id": "ledger:aaaaaaaaaaaaaaaaaaaaaaaa",
+              "kind": "assumption",
+              "text": "Staff already know the new form.",
+              "status": "unverified",
+              "refs": []
+            },
+            {
+              "id": "ledger:bbbbbbbbbbbbbbbbbbbbbbbb",
+              "kind": "question",
+              "text": "Who owns the old form?",
+              "status": "open",
+              "refs": []
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "claims": [
+          {
+            "text": "Staff already know the new form.",
+            "kind": "assumption",
+            "authority": "observed",
+            "lifecycle": "active",
+            "evidentialStatus": "unverified",
+            "redaction": null,
+            "sources": [
+              "unknown"
+            ],
+            "stale": false
+          },
+          {
+            "text": "Who owns the old form?",
+            "kind": "question",
+            "authority": "observed",
+            "lifecycle": "active",
+            "evidentialStatus": "unknown",
+            "redaction": null,
+            "sources": [
+              "unknown"
+            ],
+            "stale": false
+          }
+        ],
+        "links": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "contradicted: the assumption and its contradiction stay as two claims, joined by a link",
+      "opts": {
+        "item": "demo",
+        "asOf": "2026-12-01T00:00:00Z",
+        "actors": {
+          "ana": "person",
+          "ben": "person"
+        }
+      },
+      "events": [
+        {
+          "seq": 2,
+          "body_hash": "h2",
+          "type": "specced",
+          "actor": "ana",
+          "at": "2026-11-28T00:00:00Z",
+          "ledger": [
+            {
+              "id": "ledger:aaaaaaaaaaaaaaaaaaaaaaaa",
+              "kind": "assumption",
+              "text": "The old screen stays available.",
+              "status": "unverified",
+              "refs": []
+            }
+          ]
+        },
+        {
+          "seq": 3,
+          "body_hash": "h3",
+          "type": "commented",
+          "actor": "ben",
+          "at": "2026-11-29T00:00:00Z",
+          "kind": "concern",
+          "comment": "The old screen is being switched off in January.",
+          "resolves": {
+            "ledger_id": "ledger:aaaaaaaaaaaaaaaaaaaaaaaa",
+            "claim": "contradicts"
+          }
+        }
+      ],
+      "expect": {
+        "claims": [
+          {
+            "text": "The old screen stays available.",
+            "kind": "assumption",
+            "authority": "observed",
+            "lifecycle": "active",
+            "evidentialStatus": "contested",
+            "redaction": null,
+            "sources": [
+              "unknown"
+            ],
+            "stale": false
+          },
+          {
+            "text": "The old screen is being switched off in January.",
+            "kind": "contradiction",
+            "authority": "observed",
+            "lifecycle": "active",
+            "evidentialStatus": "unverified",
+            "redaction": null,
+            "sources": [
+              "available"
+            ],
+            "stale": false
+          }
+        ],
+        "links": [
+          {
+            "type": "contradicts",
+            "from": "The old screen is being switched off in January.",
+            "to": "The old screen stays available."
+          }
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "restricted: a viewer outside the group sees a placeholder and nothing else",
+      "opts": {
+        "item": "demo",
+        "asOf": "2026-12-01T00:00:00Z",
+        "viewer": {
+          "groups": [
+            "everyone"
+          ]
+        },
+        "actors": {
+          "ana": "person"
+        }
+      },
+      "events": [
+        {
+          "seq": 1,
+          "body_hash": "h1",
+          "type": "posted",
+          "actor": "ana",
+          "at": "2026-11-25T00:00:00Z",
+          "restricted_to": [
+            "finance"
+          ],
+          "evidence": [
+            {
+              "kind": "documented",
+              "url": "https://example.test/secret-budget",
+              "claim": "Budget line 7 is overspent by 12 percent."
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "claims": [
+          {
+            "text": "[restricted]",
+            "kind": "evidence",
+            "authority": "observed",
+            "lifecycle": "active",
+            "evidentialStatus": "unknown",
+            "redaction": "restricted",
+            "sources": [
+              "restricted"
+            ],
+            "stale": false
+          }
+        ],
+        "links": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "restricted: a viewer inside the group sees the full claim",
+      "opts": {
+        "item": "demo",
+        "asOf": "2026-12-01T00:00:00Z",
+        "viewer": {
+          "groups": [
+            "finance"
+          ]
+        },
+        "actors": {
+          "ana": "person"
+        }
+      },
+      "events": [
+        {
+          "seq": 1,
+          "body_hash": "h1",
+          "type": "posted",
+          "actor": "ana",
+          "at": "2026-11-25T00:00:00Z",
+          "restricted_to": [
+            "finance"
+          ],
+          "evidence": [
+            {
+              "kind": "documented",
+              "url": "https://example.test/secret-budget",
+              "claim": "Budget line 7 is overspent by 12 percent."
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "claims": [
+          {
+            "text": "Budget line 7 is overspent by 12 percent.",
+            "kind": "evidence",
+            "authority": "observed",
+            "lifecycle": "active",
+            "evidentialStatus": "supported",
+            "redaction": null,
+            "sources": [
+              "available"
+            ],
+            "stale": false
+          }
+        ],
+        "links": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "erased: an erased source keeps its place and loses its content",
+      "opts": {
+        "item": "demo",
+        "asOf": "2026-12-01T00:00:00Z",
+        "actors": {
+          "ana": "person"
+        }
+      },
+      "events": [
+        {
+          "seq": 1,
+          "body_hash": "h1",
+          "type": "posted",
+          "actor": "ana",
+          "at": "2026-11-25T00:00:00Z",
+          "erased": true,
+          "evidence": [
+            {
+              "kind": "documented",
+              "url": "https://example.test/gone",
+              "claim": "A private note existed."
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "claims": [
+          {
+            "text": "[erased]",
+            "kind": "evidence",
+            "authority": "observed",
+            "lifecycle": "active",
+            "evidentialStatus": "unknown",
+            "redaction": "erased",
+            "sources": [
+              "erased"
+            ],
+            "stale": false
+          }
+        ],
+        "links": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "erased: an observed assumption whose only reference was erased is not supported",
+      "opts": {
+        "item": "demo",
+        "asOf": "2026-12-01T00:00:00Z",
+        "actors": {
+          "ana": "person"
+        }
+      },
+      "events": [
+        {
+          "seq": 1,
+          "body_hash": "h1",
+          "type": "commented",
+          "actor": "ana",
+          "at": "2026-11-20T00:00:00Z",
+          "erased": true,
+          "comment": "gone"
+        },
+        {
+          "seq": 2,
+          "body_hash": "h2",
+          "type": "specced",
+          "actor": "ana",
+          "at": "2026-11-28T00:00:00Z",
+          "ledger": [
+            {
+              "id": "ledger:aaaaaaaaaaaaaaaaaaaaaaaa",
+              "kind": "assumption",
+              "text": "Handoffs are mostly by email.",
+              "status": "observed",
+              "refs": [
+                "h1"
+              ]
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "claims": [
+          {
+            "text": "Handoffs are mostly by email.",
+            "kind": "assumption",
+            "authority": "observed",
+            "lifecycle": "active",
+            "evidentialStatus": "unverified",
+            "redaction": null,
+            "sources": [
+              "erased"
+            ],
+            "stale": false
+          }
+        ],
+        "links": [],
+        "diagnostics": [
+          {
+            "code": "support_missing",
+            "seq": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "forked: a copied decision keeps its ancestry and none of its approval",
+      "opts": {
+        "item": "fork-1",
+        "asOf": "2026-12-01T00:00:00Z",
+        "actors": {
+          "lead": "person"
+        }
+      },
+      "events": [
+        {
+          "seq": 5,
+          "body_hash": "h5",
+          "type": "decided",
+          "actor": "lead",
+          "at": "2026-11-27T00:00:00Z",
+          "disposition": "defer",
+          "reason": "A dependency needs review.",
+          "fork_of": {
+            "item": "demo",
+            "body_hash": "orig5"
+          }
+        }
+      ],
+      "expect": {
+        "claims": [
+          {
+            "text": "defer",
+            "kind": "decision",
+            "authority": "observed",
+            "lifecycle": "draft",
+            "evidentialStatus": "unverified",
+            "redaction": null,
+            "sources": [
+              "available"
+            ],
+            "stale": false,
+            "forked": true,
+            "rationale": "A dependency needs review.",
+            "approved": false
+          }
+        ],
+        "links": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "stale: a documented source older than the window no longer supports",
+      "opts": {
+        "item": "demo",
+        "asOf": "2026-12-01T00:00:00Z",
+        "staleAfterDays": 90,
+        "actors": {
+          "ana": "person"
+        }
+      },
+      "events": [
+        {
+          "seq": 1,
+          "body_hash": "h1",
+          "type": "posted",
+          "actor": "ana",
+          "at": "2026-06-01T00:00:00Z",
+          "evidence": [
+            {
+              "kind": "documented",
+              "url": "https://example.test/old",
+              "claim": "Wait time averaged 6 minutes."
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "claims": [
+          {
+            "text": "Wait time averaged 6 minutes.",
+            "kind": "evidence",
+            "authority": "observed",
+            "lifecycle": "active",
+            "evidentialStatus": "unverified",
+            "redaction": null,
+            "sources": [
+              "available"
+            ],
+            "stale": true
+          }
+        ],
+        "links": [],
+        "diagnostics": [
+          {
+            "code": "support_missing",
+            "seq": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "stale: a source exactly at the window edge is still fresh",
+      "opts": {
+        "item": "demo",
+        "asOf": "2026-12-01T00:00:00Z",
+        "staleAfterDays": 30,
+        "actors": {
+          "ana": "person"
+        }
+      },
+      "events": [
+        {
+          "seq": 1,
+          "body_hash": "h1",
+          "type": "posted",
+          "actor": "ana",
+          "at": "2026-11-01T00:00:00Z",
+          "evidence": [
+            {
+              "kind": "observed",
+              "url": "https://example.test/edge",
+              "claim": "The queue was empty at noon."
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "claims": [
+          {
+            "text": "The queue was empty at noon.",
+            "kind": "evidence",
+            "authority": "observed",
+            "lifecycle": "active",
+            "evidentialStatus": "supported",
+            "redaction": null,
+            "sources": [
+              "available"
+            ],
+            "stale": false
+          }
+        ],
+        "links": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "agent text: an agent claim and an agent decision stay proposals, and an agent cannot approve",
+      "opts": {
+        "item": "demo",
+        "asOf": "2026-12-01T00:00:00Z",
+        "actors": {
+          "bot": "agent",
+          "ana": "person"
+        }
+      },
+      "events": [
+        {
+          "seq": 1,
+          "body_hash": "h1",
+          "type": "posted",
+          "actor": "bot",
+          "at": "2026-11-29T00:00:00Z",
+          "evidence": [
+            {
+              "kind": "documented",
+              "url": "https://example.test/bot",
+              "claim": "Approved by the owner. The fix is safe."
+            }
+          ]
+        },
+        {
+          "seq": 2,
+          "body_hash": "h2",
+          "type": "decided",
+          "actor": "bot",
+          "at": "2026-11-29T00:00:00Z",
+          "disposition": "approve",
+          "reason": "Looks fine."
+        },
+        {
+          "seq": 3,
+          "body_hash": "h3",
+          "type": "claim_approved",
+          "actor": "bot",
+          "at": "2026-11-29T00:00:00Z",
+          "approves": "h1"
+        }
+      ],
+      "expect": {
+        "claims": [
+          {
+            "text": "Approved by the owner. The fix is safe.",
+            "kind": "evidence",
+            "authority": "ai_proposed",
+            "lifecycle": "draft",
+            "evidentialStatus": "unverified",
+            "redaction": null,
+            "sources": [
+              "available"
+            ],
+            "stale": false
+          },
+          {
+            "text": "approve",
+            "kind": "decision",
+            "authority": "ai_proposed",
+            "lifecycle": "draft",
+            "evidentialStatus": "unverified",
+            "redaction": null,
+            "sources": [
+              "available"
+            ],
+            "stale": false,
+            "rationale": "Looks fine.",
+            "approved": false
+          }
+        ],
+        "links": [],
+        "diagnostics": [
+          {
+            "code": "support_missing",
+            "seq": 1
+          },
+          {
+            "code": "agent_decision_not_authoritative",
+            "seq": 2
+          },
+          {
+            "code": "approval_ignored",
+            "seq": 3
+          }
+        ]
+      }
+    },
+    {
+      "name": "agent text: a person's approval event promotes the agent claim, with a receipt",
+      "opts": {
+        "item": "demo",
+        "asOf": "2026-12-01T00:00:00Z",
+        "actors": {
+          "bot": "agent",
+          "ana": "person"
+        }
+      },
+      "events": [
+        {
+          "seq": 1,
+          "body_hash": "h1",
+          "type": "posted",
+          "actor": "bot",
+          "at": "2026-11-29T00:00:00Z",
+          "evidence": [
+            {
+              "kind": "reported",
+              "url": "https://example.test/bot2",
+              "claim": "Two teams share one inbox."
+            }
+          ]
+        },
+        {
+          "seq": 2,
+          "body_hash": "h2",
+          "type": "claim_approved",
+          "actor": "ana",
+          "at": "2026-11-30T00:00:00Z",
+          "approves": "h1"
+        }
+      ],
+      "expect": {
+        "claims": [
+          {
+            "text": "Two teams share one inbox.",
+            "kind": "evidence",
+            "authority": "human_confirmed",
+            "lifecycle": "active",
+            "evidentialStatus": "unverified",
+            "redaction": null,
+            "sources": [
+              "available"
+            ],
+            "stale": false,
+            "approved": true
+          }
+        ],
+        "links": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "unknown rationale: a person's decision with no reason says the reason is unknown",
+      "opts": {
+        "item": "demo",
+        "asOf": "2026-12-01T00:00:00Z",
+        "actors": {
+          "lead": "person"
+        }
+      },
+      "events": [
+        {
+          "seq": 4,
+          "body_hash": "h4",
+          "type": "decided",
+          "actor": "lead",
+          "at": "2026-11-30T00:00:00Z",
+          "disposition": "defer"
+        }
+      ],
+      "expect": {
+        "claims": [
+          {
+            "text": "defer",
+            "kind": "decision",
+            "authority": "human_confirmed",
+            "lifecycle": "active",
+            "evidentialStatus": "unverified",
+            "redaction": null,
+            "sources": [
+              "available"
+            ],
+            "stale": false,
+            "rationale": null,
+            "rationaleStatus": "unknown",
+            "approved": true
+          }
+        ],
+        "links": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "conflict: two people contradict the same assumption, nobody wins",
+      "opts": {
+        "item": "demo",
+        "asOf": "2026-12-01T00:00:00Z",
+        "actors": {
+          "ana": "person",
+          "ben": "person",
+          "cy": "person"
+        }
+      },
+      "events": [
+        {
+          "seq": 2,
+          "body_hash": "h2",
+          "type": "specced",
+          "actor": "ana",
+          "at": "2026-11-28T00:00:00Z",
+          "ledger": [
+            {
+              "id": "ledger:aaaaaaaaaaaaaaaaaaaaaaaa",
+              "kind": "assumption",
+              "text": "Volume is flat.",
+              "status": "unverified",
+              "refs": []
+            }
+          ]
+        },
+        {
+          "seq": 3,
+          "body_hash": "h3",
+          "type": "commented",
+          "actor": "ben",
+          "at": "2026-11-29T00:00:00Z",
+          "comment": "Volume rose in November.",
+          "resolves": {
+            "ledger_id": "ledger:aaaaaaaaaaaaaaaaaaaaaaaa",
+            "claim": "contradicts"
+          }
+        },
+        {
+          "seq": 4,
+          "body_hash": "h4",
+          "type": "commented",
+          "actor": "cy",
+          "at": "2026-11-29T01:00:00Z",
+          "comment": "Volume fell in November.",
+          "resolves": {
+            "ledger_id": "ledger:aaaaaaaaaaaaaaaaaaaaaaaa",
+            "claim": "contradicts"
+          }
+        }
+      ],
+      "expect": {
+        "claims": [
+          {
+            "text": "Volume is flat.",
+            "kind": "assumption",
+            "authority": "observed",
+            "lifecycle": "active",
+            "evidentialStatus": "contested",
+            "redaction": null,
+            "sources": [
+              "unknown"
+            ],
+            "stale": false
+          },
+          {
+            "text": "Volume rose in November.",
+            "kind": "contradiction",
+            "authority": "observed",
+            "lifecycle": "active",
+            "evidentialStatus": "unverified",
+            "redaction": null,
+            "sources": [
+              "available"
+            ],
+            "stale": false
+          },
+          {
+            "text": "Volume fell in November.",
+            "kind": "contradiction",
+            "authority": "observed",
+            "lifecycle": "active",
+            "evidentialStatus": "unverified",
+            "redaction": null,
+            "sources": [
+              "available"
+            ],
+            "stale": false
+          }
+        ],
+        "links": [
+          {
+            "type": "contradicts",
+            "from": "Volume rose in November.",
+            "to": "Volume is flat."
+          },
+          {
+            "type": "contradicts",
+            "from": "Volume fell in November.",
+            "to": "Volume is flat."
+          }
+        ],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "restricted contradiction: a viewer without access sees no trace of it, not even a changed status",
+      "opts": {
+        "item": "demo",
+        "asOf": "2026-12-01T00:00:00Z",
+        "viewer": {
+          "groups": [
+            "everyone"
+          ]
+        },
+        "actors": {
+          "ana": "person",
+          "ben": "person"
+        }
+      },
+      "events": [
+        {
+          "seq": 2,
+          "body_hash": "h2",
+          "type": "specced",
+          "actor": "ana",
+          "at": "2026-11-28T00:00:00Z",
+          "ledger": [
+            {
+              "id": "ledger:aaaaaaaaaaaaaaaaaaaaaaaa",
+              "kind": "assumption",
+              "text": "The vendor is on schedule.",
+              "status": "unverified",
+              "refs": []
+            }
+          ]
+        },
+        {
+          "seq": 3,
+          "body_hash": "h3",
+          "type": "commented",
+          "actor": "ben",
+          "at": "2026-11-29T00:00:00Z",
+          "restricted_to": [
+            "legal"
+          ],
+          "comment": "The vendor missed the contract date.",
+          "resolves": {
+            "ledger_id": "ledger:aaaaaaaaaaaaaaaaaaaaaaaa",
+            "claim": "contradicts"
+          }
+        }
+      ],
+      "expect": {
+        "claims": [
+          {
+            "text": "The vendor is on schedule.",
+            "kind": "assumption",
+            "authority": "observed",
+            "lifecycle": "active",
+            "evidentialStatus": "unverified",
+            "redaction": null,
+            "sources": [
+              "unknown"
+            ],
+            "stale": false
+          }
+        ],
+        "links": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "supported ledger: an observed assumption with a fresh available reference is supported",
+      "opts": {
+        "item": "demo",
+        "asOf": "2026-12-01T00:00:00Z",
+        "actors": {
+          "ana": "person"
+        }
+      },
+      "events": [
+        {
+          "seq": 1,
+          "body_hash": "h1",
+          "type": "posted",
+          "actor": "ana",
+          "at": "2026-11-25T00:00:00Z",
+          "evidence": [
+            {
+              "kind": "observed",
+              "url": "https://example.test/obs",
+              "claim": "Three handoffs failed on Monday."
+            }
+          ]
+        },
+        {
+          "seq": 2,
+          "body_hash": "h2",
+          "type": "specced",
+          "actor": "ana",
+          "at": "2026-11-28T00:00:00Z",
+          "ledger": [
+            {
+              "id": "ledger:aaaaaaaaaaaaaaaaaaaaaaaa",
+              "kind": "assumption",
+              "text": "Handoffs fail weekly.",
+              "status": "observed",
+              "refs": [
+                "h1"
+              ]
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "claims": [
+          {
+            "text": "Three handoffs failed on Monday.",
+            "kind": "evidence",
+            "authority": "observed",
+            "lifecycle": "active",
+            "evidentialStatus": "supported",
+            "redaction": null,
+            "sources": [
+              "available"
+            ],
+            "stale": false
+          },
+          {
+            "text": "Handoffs fail weekly.",
+            "kind": "assumption",
+            "authority": "observed",
+            "lifecycle": "active",
+            "evidentialStatus": "supported",
+            "redaction": null,
+            "sources": [
+              "available"
+            ],
+            "stale": false
+          }
+        ],
+        "links": [],
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "forked: copied evidence goes back to draft and keeps its ancestry",
+      "opts": {
+        "item": "fork-2",
+        "asOf": "2026-12-01T00:00:00Z",
+        "actors": {
+          "ana": "person"
+        }
+      },
+      "events": [
+        {
+          "seq": 1,
+          "body_hash": "h1",
+          "type": "posted",
+          "actor": "ana",
+          "at": "2026-11-25T00:00:00Z",
+          "fork_of": {
+            "item": "demo",
+            "body_hash": "orig1"
+          },
+          "evidence": [
+            {
+              "kind": "documented",
+              "url": "https://example.test/fk",
+              "claim": "The export runs nightly."
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "claims": [
+          {
+            "text": "The export runs nightly.",
+            "kind": "evidence",
+            "authority": "observed",
+            "lifecycle": "draft",
+            "evidentialStatus": "supported",
+            "redaction": null,
+            "sources": [
+              "available"
+            ],
+            "stale": false,
+            "forked": true
+          }
+        ],
+        "links": [],
+        "diagnostics": []
+      }
+    }
+  ]
+}

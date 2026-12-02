@@ -120,10 +120,15 @@ test('T17: invalid claims, duplicate ids, dangling links and cycles fail validat
     { ...good, sources: [{ ...good.sources[0], freshness: 'stale' }] },
     { ...good, sources: [{ ...good.sources[0], origin: 'agent' }] },
     { ...good, redaction: 'secret' }, { ...good, redaction: 'erased' },
-    { ...good, kind: 'decision', rationale: undefined }, { ...good, kind: 'decision', rationale: null, rationaleStatus: 'recorded' },
+    
     { ...good, authority: 'system_verified' },
   ];
   for (const claim of broken) assert.equal(validateClaim(claim).ok, false, JSON.stringify(claim).slice(0, 80));
+  const decision = { ...good, kind: 'decision', evidentialStatus: null, rationale: 'Because.', rationaleStatus: 'recorded' };
+  assert.equal(validateClaim(decision).ok, true);
+  assert.match(validateClaim({ ...decision, rationale: undefined }).errors.join(), /needs rationale/);
+  assert.match(validateClaim({ ...decision, rationale: null, rationaleStatus: 'recorded' }).errors.join(), /marked unknown/);
+  assert.equal(validateClaim({ ...decision, rationale: null, rationaleStatus: 'unknown' }).ok, true);
   assert.equal(validateClaim(null).ok, false);
   const other = { ...good, id: 'claim:other' };
   const link = (type, from, to) => ({ type, from, to });
@@ -228,7 +233,7 @@ test('summary always carries status and source state, and never drops a claim', 
     const lines = summarizeView(view);
     assert.equal(lines.length, view.claims.length);
     for (const [index, line] of lines.entries()) {
-      assert.ok(line.includes(`/${view.claims[index].evidentialStatus}]`), line);
+      assert.ok(line.includes(`/${view.claims[index].evidentialStatus ?? 'n/a'}]`), line);
       assert.ok(line.includes('(sources: '), line);
     }
   }
@@ -291,7 +296,7 @@ test('projection: ledger status, missing dates, order and hidden neighbours', ()
   const erasedSpec = projectClaims([{ seq: 1, body_hash: 'a', type: 'specced', actor: 'ana', at: '2026-11-28T00:00:00Z', erased: true, ledger: [entry('contradicted')] }], opts);
   assert.equal(erasedSpec.claims[0].evidentialStatus, 'unknown');
   const erasedDecision = projectClaims([{ seq: 1, body_hash: 'd', type: 'decided', actor: 'ana', at: '2026-11-28T00:00:00Z', erased: true, disposition: 'defer' }], opts);
-  assert.equal(erasedDecision.claims[0].evidentialStatus, 'unknown');
+  assert.equal(erasedDecision.claims[0].evidentialStatus, null);
   // A visible contradiction of a hidden claim shows no link to it.
   const hiddenTarget = [
     { seq: 1, body_hash: 'a', type: 'specced', actor: 'ana', at: '2026-11-28T00:00:00Z', restricted_to: ['legal'], ledger: [entry('unverified')] },
@@ -299,4 +304,22 @@ test('projection: ledger status, missing dates, order and hidden neighbours', ()
   ];
   assert.equal(projectClaims(structuredClone(hiddenTarget), { ...opts, viewer: { groups: [] } }).links.length, 0);
   assert.equal(projectClaims(structuredClone(hiddenTarget), { ...opts, viewer: { groups: ['legal'] } }).links.length, 1);
+});
+
+test('a decision or rejection has no evidential status, and every other kind must have one', () => {
+  const view = project(fixture.cases.find(entry => entry.name.startsWith('unknown rationale')));
+  const decision = view.claims[0];
+  assert.equal(decision.evidentialStatus, null);
+  assert.equal(validateClaim(decision).ok, true);
+  assert.match(validateClaim({ ...decision, evidentialStatus: 'supported' }).errors.join(), /evidentialStatus null/);
+  assert.match(validateClaim({ ...decision, evidentialStatus: 'unverified' }).errors.join(), /evidentialStatus null/);
+  const rejection = { ...decision, kind: 'rejection' };
+  assert.equal(validateClaim(rejection).ok, true);
+  assert.equal(validateClaim({ ...rejection, evidentialStatus: 'unknown' }).ok, false);
+  const evidence = project(fixture.cases[1]).claims[0];
+  for (const kind of ['evidence', 'assumption', 'question', 'contradiction']) assert.match(validateClaim({ ...evidence, kind, evidentialStatus: null }).errors.join(), /evidentialStatus not allowed/, kind);
+  assert.throws(() => transition(decision, 'evidentialStatus', 'supported'), /no evidential status/);
+  assert.throws(() => transition(rejection, 'evidentialStatus', 'contested'), /no evidential status/);
+  assert.equal(transition(decision, 'lifecycle', 'superseded').lifecycle, 'superseded');
+  for (const entry of fixture.cases) for (const claim of project(entry).claims) assert.equal(claim.evidentialStatus === null, claim.kind === 'decision', entry.name);
 });

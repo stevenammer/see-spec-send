@@ -10,11 +10,13 @@ import { createHash } from 'node:crypto';
 //   evidentialStatus what the sources support
 // A source can be explicitly unavailable (unknown, restricted, erased). It is never silently dropped.
 
-export const CLAIM_KINDS = Object.freeze(['evidence', 'assumption', 'question', 'decision', 'contradiction']);
+export const CLAIM_KINDS = Object.freeze(['evidence', 'assumption', 'question', 'decision', 'rejection', 'contradiction']);
 export const AUTHORITY = Object.freeze(['observed', 'ai_proposed', 'human_confirmed', 'system_verified']);
 export const LIFECYCLE = Object.freeze(['draft', 'active', 'rejected', 'superseded', 'withdrawn', 'expired']);
 export const EVIDENTIAL = Object.freeze(['unverified', 'supported', 'contested', 'refuted', 'unknown']);
 export const AVAILABILITY = Object.freeze(['available', 'restricted', 'erased', 'unknown']);
+// A decision or rejection is an authorized choice, not a truth claim, so its evidential status is null (not applicable).
+export const NO_STATUS_KINDS = Object.freeze(['decision', 'rejection']);
 export const ACTOR_KINDS = Object.freeze(['person', 'agent', 'service', 'unknown']);
 export const LINK_TYPES = Object.freeze(['supports', 'contradicts', 'answers', 'derived_from', 'supersedes']);
 
@@ -46,7 +48,8 @@ export function validateClaim(claim) {
   if (!claim.actor || !ACTOR_KINDS.includes(claim.actor.kind)) bad('actor.kind required');
   if (!AUTHORITY.includes(claim.authority)) bad('authority not allowed');
   if (!LIFECYCLE.includes(claim.lifecycle)) bad('lifecycle not allowed');
-  if (!EVIDENTIAL.includes(claim.evidentialStatus)) bad('evidentialStatus not allowed');
+  if (NO_STATUS_KINDS.includes(claim.kind)) { if (claim.evidentialStatus !== null) bad('decision and rejection claims carry evidentialStatus null'); }
+  else if (!EVIDENTIAL.includes(claim.evidentialStatus)) bad('evidentialStatus not allowed');
   const sources = Array.isArray(claim.sources) ? claim.sources : [];
   if (!sources.length) bad('at least one source is required; an unknown source must be stated explicitly');
   for (const source of sources) {
@@ -77,6 +80,7 @@ export function validateClaim(claim) {
 // Apply one permitted transition and return a new claim. The original is never changed.
 export function transition(claim, axis, to, context = {}) {
   if (!TRANSITIONS[axis]) throw new ClaimError(`unknown axis: ${axis}`);
+  if (axis === 'evidentialStatus' && NO_STATUS_KINDS.includes(claim.kind)) throw new ClaimError('a decision or rejection has no evidential status');
   const from = claim[axis];
   if (!TRANSITIONS[axis][from]?.includes(to)) throw new ClaimError(`${axis}: ${from} -> ${to} is not permitted`);
   const next = structuredClone(claim);
@@ -187,7 +191,7 @@ export function projectClaims(events, opts = {}) {
       order: event.seq * 1000 + index,
       seq: own === 'restricted' ? null : event.seq,
     };
-    if (own !== 'available') claim.evidentialStatus = 'unknown';
+    if (own !== 'available' && base.kind !== 'decision') claim.evidentialStatus = 'unknown';
     if (base.kind === 'decision') {
       claim.rationale = own === 'available' ? base.rationale : own === 'erased' ? REDACTED.erased : null;
       claim.rationaleStatus = own === 'available' ? (base.rationale ? 'recorded' : 'unknown') : own === 'erased' ? 'erased' : 'unknown';
@@ -227,7 +231,7 @@ export function projectClaims(events, opts = {}) {
     if (DECISIONS.has(event.type)) {
       const source = sourceFor(event, { type: 'decision' });
       make(event, 900, { key: `${event.body_hash}\0d`, kind: 'decision', text: String(event.disposition || event.type), rationale: text(event.reason) ? event.reason : null,
-        sources: [source], status: 'unverified' });
+        sources: [source], status: null });
     }
   }
   for (const { event, entry, index } of [...ledgerLatest.values()].sort((a, b) => a.event.seq - b.event.seq || a.index - b.index)) {
@@ -286,7 +290,7 @@ export function summarizeView(view) {
   return view.claims.map(claim => {
     const sources = claim.sources.map(source => source.availability).join('+');
     const flags = [claim.stale ? 'stale' : '', claim.forkedFrom ? 'forked' : ''].filter(Boolean).join(',');
-    return `[${claim.authority}/${claim.lifecycle}/${claim.evidentialStatus}] ${claim.text} (sources: ${sources}${flags ? `; ${flags}` : ''})`;
+    return `[${claim.authority}/${claim.lifecycle}/${claim.evidentialStatus ?? 'n/a'}] ${claim.text} (sources: ${sources}${flags ? `; ${flags}` : ''})`;
   });
 }
 

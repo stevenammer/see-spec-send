@@ -1,6 +1,6 @@
 # Open demo (anyone who finds it can play, with limits)
 
-Status: **built and tested; not deployed.** Nothing here has run against the real Vertex model or on the Oracle VM. It sits on the live lane in [DEPLOY_LIVE_DEMO.md](DEPLOY_LIVE_DEMO.md) and changes nothing for fixture mode.
+Status: **running live since December 1, 2026** on the Oracle VM with the real Vertex model (Gemini 3.8 Flash), behind a temporary tunnel whose address changes on restart, so it isn't printed here. Checked by hand that day: a stranger's full run (post, spec, a leader's approval, a real build, two votes) worked, and a made-up card number was refused at Post from a phone. The privacy screen runs rules only on the live demo; its local-model layer is off because the small model on that box takes over 60 seconds per check. It sits on the live lane in [DEPLOY_LIVE_DEMO.md](DEPLOY_LIVE_DEMO.md) and changes nothing for fixture mode.
 
 The owner's request: "I wanted the demo to be open with a limit. I don't want to have to invite people, I want people to be able to play with them if they find it and want to."
 

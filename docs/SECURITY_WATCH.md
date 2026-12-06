@@ -24,7 +24,7 @@ What was checked against current public security news, what it means for this pr
 
 ## Dependencies
 
-The application has no runtime npm dependencies, which removes most supply-chain exposure by design. Development tooling (browser automation, accessibility audit) is pinned in CI. `scripts/sbom.mjs` and `scripts/audit-deps.mjs` produce a bill of materials and check known advisories when run online.
+The application has no runtime npm dependencies, which removes most supply-chain exposure by design. Development tooling (browser automation, accessibility audit) is pinned in CI. `scripts/sbom.mjs` produces a bill of materials. `node scripts/audit-deps.mjs` checks the npm lockfiles in CI and the workers. Exit 0 means every lockfile received a clear report, 1 means at least one report had findings, and 2 means at least one audit could not be completed. Read the per-project output when an audit is incomplete.
 
 ## How to keep this current
 

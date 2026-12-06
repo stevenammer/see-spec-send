@@ -97,3 +97,7 @@ Its 18 known-answer cases were written from the rules, then blind-checked by a s
 - [Open demo design and limits](https://github.com/stevenammer/see-spec-send/blob/f14143464c77cd73d34b361bd69f44d64a30b9b7/docs/OPEN_DEMO.md)
 - [Privacy screen threat model](https://github.com/stevenammer/see-spec-send/blob/f14143464c77cd73d34b361bd69f44d64a30b9b7/docs/THREAT_MODEL.md)
 - [Claim contract and its 18 cases](https://github.com/stevenammer/see-spec-send/blob/f14143464c77cd73d34b361bd69f44d64a30b9b7/knowledge/claim-contract.js)
+
+## An offline tour you can run
+
+From a checkout on Node 22.19 or newer, run `npm run quickstart`. It starts the forum on loopback, makes up a refund problem and four people, then walks through SEE, SPEC and SEND against the real server. A fixture produces the try. The server refuses the author's vote and reaches HELPS after two other people vote. The quickstart uses its own temporary database and needs no model or API key. Use `npm run quickstart -- --no-serve` to run the whole story and exit. [Quickstart instructions](README.md#try-it-in-two-minutes)

@@ -16,6 +16,7 @@ test('audit exports sealed metadata as JSONL and CEF without details leaking int
 
 test('generated route table is current and container is hardened by inspection', () => {
   assert.match(readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8'), /USER node/);
+  assert.match(readFileSync(new URL('../.dockerignore', import.meta.url), 'utf8'), /^eval$/m);
   assert.match(readFileSync(new URL('../app/http.js', import.meta.url), 'utf8'), /flag: 'a'/);
   assert.match(readFileSync(new URL('../docs/ROUTE_TABLE.md', import.meta.url), 'utf8'), /Body cap/);
 });

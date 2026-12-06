@@ -6,6 +6,18 @@ Read the [project field guide](FIELD_GUIDE.md) for the build story, the failures
 
 [![CI](https://github.com/stevenammer/see-spec-send/actions/workflows/ci.yml/badge.svg)](https://github.com/stevenammer/see-spec-send/actions/workflows/ci.yml) [![CodeQL](https://github.com/stevenammer/see-spec-send/actions/workflows/codeql.yml/badge.svg)](https://github.com/stevenammer/see-spec-send/actions/workflows/codeql.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/stevenammer/see-spec-send/badge)](https://scorecard.dev/viewer/?uri=github.com/stevenammer/see-spec-send) [![Security policy](https://img.shields.io/badge/security-policy-blue)](SECURITY.md)
 
+## Try it in two minutes
+
+You need Node 22.19 or newer. No network, no API keys, no Docker.
+
+```bash
+git clone https://github.com/stevenammer/see-spec-send.git
+cd see-spec-send
+npm run quickstart
+```
+
+It starts the real server on a local port with a throwaway database and plays one problem through the whole loop with made-up people: someone posts a SEE, writes a SPEC, a leader who didn't write it approves, and the fixture builder (no model, nothing leaves your machine) makes a small try. Then the person who wrote the spec says "it helps" and gets refused, and two other people say it helps and it counts. It takes about five seconds on my laptop, prints a short transcript, and leaves the server running at a local URL so you can sign in and click around. Press Ctrl-C and the database is deleted. Add `-- --no-serve` to play the story and exit.
+
 **Want to see it before you read about it?** [Try the demo](https://stevenammer.github.io/see-spec-send/). It runs in your browser, the people are made up, and nothing leaves your page. Click "Watch it play out" and watch a team do it, and watch it say no when somebody tries to cheat.
 
 ![The demo after "Watch it play out": the person who wrote the spec and the leader who approved it both try to say it helps and are refused, a made-up "done" is refused, and two other people say it helps](docs/screens/demo-refusals.png)

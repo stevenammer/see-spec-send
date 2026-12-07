@@ -97,3 +97,8 @@ Its 18 known-answer cases were written from the rules, then blind-checked by a s
 - [Open demo design and limits](https://github.com/stevenammer/see-spec-send/blob/f14143464c77cd73d34b361bd69f44d64a30b9b7/docs/OPEN_DEMO.md)
 - [Privacy screen threat model](https://github.com/stevenammer/see-spec-send/blob/f14143464c77cd73d34b361bd69f44d64a30b9b7/docs/THREAT_MODEL.md)
 - [Claim contract and its 18 cases](https://github.com/stevenammer/see-spec-send/blob/f14143464c77cd73d34b361bd69f44d64a30b9b7/knowledge/claim-contract.js)
+
+## What changed on December 7
+
+**Plans get attacked before anything gets built.** The newsletter's next builder, the first public tool that lets strangers spend real model money on their own projects, went through two outside reviews before a line of it was written. One model wrote the plan. Grok and then Gemini Deep Research each tried to break it, the planner checked every claim they made, and I answered only the questions that were mine to answer. The reviews caught real problems: Google's safety filters are off by default on current models, inline click handlers slipped past the code checker, and a lifetime per-network spending cap would have locked out whole mobile carriers. The planner also caught a reviewer recommending a fix that didn't stop the attack it was aimed at. This is the workflow See / Spec / Send is meant to run on its own: the plan is the Spec, each reviewer is a labeled reply on it, and nothing gets sent until the owner says go. [The adversarial planning loop](docs/ADVERSARIAL_PLANNING_LOOP.md)
+

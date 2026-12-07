@@ -206,7 +206,7 @@ Do these from a phone on mobile data and from one other network.
 ## Observed on Oracle
 
 - The free path was deployed on one Always Free ARM VM (Ubuntu 24.04, Docker 29.1, user-local Compose v5.8). The initial external sign-in and readiness checks returned HTTP 200. The sign-in page showed the demo banner and returned HSTS and CSP headers. The provider list was empty. The sign-in logs showed two separate network buckets and ignored spoofed forwarding addresses.
-- One deliberate tunnel restart changed the address. The app followed the new origin in about seven seconds. The deployment also exposed two scripts with missing executable bits, fixed in `da426d8`.
+- One deliberate tunnel restart changed the address. The app followed the new origin in about seven seconds. The deployment also exposed two scripts with missing executable bits, fixed in `0f244b6`.
 - The scheduled 23:30 UTC backups on November 20 and 21 completed. The verification command reported 16 events in each backup, and both files matched the SHA-256 hashes in their manifests. The scheduled midnight resets on November 21 and 22 finished in about 12 seconds. Both logs showed the fixture gateway ledger carried forward, the kill latch clear, and the app and worker started again. The live `/signin` and `/readyz` still returned HTTP 200 on November 22.
 
 ## Pending checks

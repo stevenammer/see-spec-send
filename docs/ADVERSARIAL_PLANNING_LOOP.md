@@ -16,7 +16,8 @@ I'm using this for my newsletter builds now. It's also the workflow I want E.F.F
 |---|---|---|
 | Owner | Me | States the goal in plain words. Makes the calls that are mine to make. Says "go." |
 | Planner | The strongest model I have (today Claude Opus) | Researches, writes the plan, triages every review, asks me questions, folds answers in. Never builds. |
-| Reviewers | Other chat models, one per round (so far Grok, then Gemini Deep Research) | Attack the plan from their home turf. Never edit it. |
+| Reviewers | Other chat models, one per round (the first run used Grok, Gemini Deep Research, ChatGPT, Perplexity, Mistral, Qwen, Muse, DeepSeek and Venice) | Attack the plan from their home turf. Never edit it. |
+| Agentic helper | A model that can act, kept on a short leash (the first run used Muse) | Does prep work the plan needs: test specs, attack fixtures, how-to guides. Files only, fake domains only, nothing sent to live sites. |
 | Orchestrator | A mid-tier model (today Claude Sonnet) | Runs the frozen plan, slices the work, judges results. |
 | Helpers | The cheapest models that can do it (Claude Haiku, free APIs, local models) plus plain scripts | Searching, reading, running tests, bulk text. |
 
@@ -67,10 +68,20 @@ For every round the planner:
 ### 7. Fold
 The planner writes the next version of the plan, updates the review log, rewrites the "don't repeat" list, saves copies where I can reach them (Drive and my phone), and writes the next round's prompt.
 
-### 8. Stop rule
-Freeze the plan when a full round turns up no new critical or high finding, or when the launch date says so. Then whatever is still open gets listed as a known, accepted risk.
+### 8. Stop rule and the final-truth page
+Freeze the plan when a full round turns up no new critical or high finding, or when the owner says it's good enough. Whatever is still open gets listed as a known, accepted risk.
 
-### 9. Build cheaply, judged by tests the builder never sees
+After nine rounds a plan has history in it, and the builder shouldn't have to sort that out. So freezing means writing one **FINAL TRUTH** section at the top with a precedence rule: later rounds win, and the history section explains but never instructs.
+
+### 8.5 One last pass, from the people it's for
+After the engineering rounds, every model does one more full pass on the frozen plan, **as the readers**: the skeptic, the intimidated beginner on a phone, the person who sees no point, the security worrier, the gift recipient, a screen-reader user abroad, a curious teenager. Each one reports where that reader would quit, feel tricked or talked down to, or get hurt, plus the one small change that helps most. Engineers catch what breaks. This pass catches what nobody would use.
+
+### 9. Handoff, with the planner as source of truth
+The planner writes a short kickoff file for the orchestrator. It says what to read and in what order, which accounts and permissions apply, how to work cheaply, what "done" means, and that production deploys still need the owner's go.
+
+The planner stays available but stays out of the way. It keeps its own context clean so it can answer questions about the plan, and the late reviews flow to the builder as **plan changes in a shared state file**, not as interruptions.
+
+### 9.5 Build cheaply, judged by tests the builder never sees
 - Before the build starts, a separate agent writes acceptance tests from the frozen spec and locks them away. The builder never sees them.
 - The orchestrator slices the work. Helpers and scripts do the grinding. Loops are scripts that print one line, so no model is paid to watch tests run.
 - The planner comes back only at gates: a review at the end of each day and one before launch.
@@ -86,6 +97,14 @@ Anything the open review questions can't affect starts right away instead of wai
 | 1 | Grok | Background-job retries could charge twice. Two simultaneous builds could both slip under a cap. Show the reader's remaining budget in cents. | Rejected: device fingerprinting (contradicts the privacy message). Corrected: its fix for gifts "phoning home" doesn't actually stop a sandboxed page from navigating itself. |
 | 2 | Gemini Deep Research | Google's safety filters are **off by default** on current models (our plan assumed on). Inline `onclick` code skipped the code checker. A schema forced the AI to skip the interview. A per-network lifetime cap would lock out whole mobile carriers. A free fallback tier would let Google train on readers' text. | Corrected round 1: grouping addresses by /48 for dollar caps would punish whole carriers, so it's now an hourly rate limit only. Partly adopted: a Google-side budget alert instead of an automatic billing shutoff. Owner call: keep the free fallback, but tell readers plainly that AI providers can train on what they type, and teach them to keep private things private. |
 | 3 | ChatGPT | Google's terms bar AI apps likely to be used by under-18s, so the builder became adults-only. The free tier can't serve Europe, so the fallback changed. A "build it yourself" export, because the real goal is that readers can make the next one without my site. Tests that click a button without checking the result prove nothing. A contradiction in the planner's own loop design. | Adopted almost everything. Owner calls: adults only, a different fallback for Europe, delay the issue if the safety gate isn't green, and skip paid copyright registration for now. |
+| 4 | Perplexity | A real blank-page bug: a sandboxed page embedded the old way inherits the outer page's security rules, so every shared gift would have rendered empty. Google's own terms say the free Gemini API is "not for consumer use". | Corrected later: one of its fact "corrections" was about a different feature, and round 6 restored the original. |
+| 5 | Mistral (Le Chat) | A leftover line that would still have blanked shared gifts. Caching could never kick in at our size. A check-in so a gift that tries to phone home gets stopped within seconds. | Not taken: a paid fallback model. |
+| 6 | Qwen | Four more escape routes in the code checker (a video-call API, three ways to reach the browser's globals, an old SVG animation trick). Moderation before download, not just share. Retries that could charge twice. | Its fix for phone tab-switching replaced the check-in design. |
+| 7 | Muse (agentic) | The last escape route (`document.defaultView` is the window). Two money rules that contradicted each other. Steven's own live Issue 4 code already did half the job. | Corrected: an endpoint "conflict" that wasn't one, and a link it called broken that worked. Then it built 40 test specs, 73 attack and harmless sample pages, and a save-and-open guide. |
+| 8 | DeepSeek | The database driver couldn't actually hold the spending locks. A crashed background job could call the AI twice and only record once. The builder's own security header would have blanked previews once deployed. | Wrong: said the See / Spec / Send repo wasn't public. |
+| 9 | Venice | The best money ledger was already live in Interview Coach, not where the plan assumed. A license mix-up the planner had made (Apache-2.0, not MIT). | Didn't open the plan files and reviewed the repos instead, which turned out useful. |
+
+**What nine rounds added up to:** about 150 findings, roughly 30 of them critical or high. The planner caught 8 reviewer mistakes and made 3 of its own that reviewers caught. The owner answered about 25 decisions, mostly money, privacy and reach. The plan went from v1 to v13 in one day.
 
 ## How E.F.F.O.R.T. and See / Spec / Send should run this (proposed)
 

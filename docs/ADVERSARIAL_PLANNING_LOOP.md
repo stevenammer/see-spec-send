@@ -47,9 +47,12 @@ A single Markdown file:
 It's sanitized so it can be pasted anywhere (no keys, emails, IPs or account IDs). It's versioned: v1, v2, and so on, with old versions kept.
 
 ### 5. Review rounds
-Each round goes to a different outside model with a prompt written for it:
-- **Aimed at its home turf.** Google's model gets the Google Cloud questions; a security-minded model gets the attack surface.
-- **"Don't repeat section 11."** The review history stops round 3 from re-litigating round 1.
+Each round goes to a different outside model, and every round is a **full review**, the same as the first one. A model isn't limited to the gaps the earlier reviewers left. Its prompt has three parts:
+- **Part A, the full pass:** attack the whole plan (security, money, abuse, facts, beginners, legal, accessibility, operations, schedule), extend the research, and check the prompting rules.
+- **Part B, for you specifically:** an addendum aimed at that model's home turf. Google's model gets the Google Cloud questions; a search engine model gets the fact-checking.
+- **Part C, open questions:** everything still UNVERIFIED or undecided, for anyone who can answer it.
+
+The **review history** section tells each reviewer what's already known. Where it agrees, a word is enough. Where it would extend or disagree, it brings new evidence. Fresh eyes on the whole plan keep catching things, even late: the third round found a contradiction the planner had written into its own cost rules.
 - **Required format:** severity, section, a concrete failure scenario, a source with a date, the smallest fix, anything unconfirmed marked UNVERIFIED, and a ranked top 5.
 - **Deep research mode** when the round is mostly about checking current facts. A normal chat when it's mostly about reasoning over the plan.
 
@@ -76,12 +79,13 @@ Freeze the plan when a full round turns up no new critical or high finding, or w
 ### 10. Parallel work
 Anything the open review questions can't affect starts right away instead of waiting. On the first run, fixing last week's issue ran alongside review round 2.
 
-## What one round looks like (first real run, Dec 7, 2026)
+## What the rounds caught (first real run, Dec 7, 2026)
 
 | Round | Reviewer | Real catches | What the planner corrected or rejected |
 |---|---|---|---|
 | 1 | Grok | Background-job retries could charge twice. Two simultaneous builds could both slip under a cap. Show the reader's remaining budget in cents. | Rejected: device fingerprinting (contradicts the privacy message). Corrected: its fix for gifts "phoning home" doesn't actually stop a sandboxed page from navigating itself. |
 | 2 | Gemini Deep Research | Google's safety filters are **off by default** on current models (our plan assumed on). Inline `onclick` code skipped the code checker. A schema forced the AI to skip the interview. A per-network lifetime cap would lock out whole mobile carriers. A free fallback tier would let Google train on readers' text. | Corrected round 1: grouping addresses by /48 for dollar caps would punish whole carriers, so it's now an hourly rate limit only. Partly adopted: a Google-side budget alert instead of an automatic billing shutoff. Owner call: keep the free fallback, but tell readers plainly that AI providers can train on what they type, and teach them to keep private things private. |
+| 3 | ChatGPT | Google's terms bar AI apps likely to be used by under-18s, so the builder became adults-only. The free tier can't serve Europe, so the fallback changed. A "build it yourself" export, because the real goal is that readers can make the next one without my site. Tests that click a button without checking the result prove nothing. A contradiction in the planner's own loop design. | Adopted almost everything. Owner calls: adults only, a different fallback for Europe, delay the issue if the safety gate isn't green, and skip paid copyright registration for now. |
 
 ## How E.F.F.O.R.T. and See / Spec / Send should run this (proposed)
 

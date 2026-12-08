@@ -1,5 +1,5 @@
 # The application has no runtime npm dependencies, so there is no install step and nothing to fetch at build time.
-FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
+FROM node:22-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694
 WORKDIR /app
 # Files are root-owned and read-only to the app user. What is excluded is listed in .dockerignore.
 COPY --chown=root:root . .

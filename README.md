@@ -1,6 +1,6 @@
 # See / Spec / Send
 
-Read the [project field guide](FIELD_GUIDE.md) for the build story, the failures, and the source receipts.
+New here? The [field guide](FIELD_GUIDE.md) tells the story in plain English: what I built, what broke, and where to check me.
 
 **A free, open-source way for the people at a company to get the annoying problems everyone already knows about actually fixed, with AI doing the building and the people who do the work deciding whether it helped.**
 
@@ -127,3 +127,7 @@ Read-only for now. Issues and Discussions are open, and I'd love to hear what's 
 ## License
 
 Apache-2.0. Free for every organization.
+
+## More of my work
+
+This is one of ten public projects. The [field guide to my profile](https://github.com/stevenammer/stevenammer/blob/main/FIELD_GUIDE.md) shows how they fit together.

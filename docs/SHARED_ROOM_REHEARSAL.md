@@ -20,10 +20,12 @@ The immediate fixture ran serially. A controlled 125 ms fixture delay let the wo
 
 ## Local rehearsal and rollback
 
-Use a fresh SQLite file with the loopback app and a separate artifact port. Check the selected launcher against Node 22 and the exact app revision. The v4 launcher reached sign-in on two isolated port pairs at once on both the baseline and the rehearsal revision. It generated four private member invites per instance and exited cleanly on SIGINT and SIGTERM. Keep the generated credential file out of logs shared outside the rehearsal, screenshots and attendee exports.
+Use a fresh SQLite file with the loopback app and a separate artifact port. The packaged v5 launcher reached sign-in on two isolated port pairs at once on both the baseline and the rehearsal revision in Node 22. It generated four private member invites per instance and exited cleanly on SIGINT and SIGTERM. Two fixture cases verified that missing sign-in output stops startup before the worker runs. A fresh archive extraction also reached sign-in using the documented steps. Keep generated credentials out of screenshots, logs shared outside the rehearsal and attendee exports.
 
 Use the separate PR 33 offline quickstart if the rehearsal stops. One fixture run reached HELPS in 5.6 seconds and exercised the normal offline quickstart flow. That sample measures one run, and the quickstart leaves out the preference ballot. The public solo demo remains a separate guided example.
 
 On rollback, stop the launcher and confirm both services exited. Keep the upgraded fixture database separate. Reopen the baseline with a fresh synthetic database or a verified pre-upgrade copy, then exercise sign-in, independent approval and playback. Verify the venue network, real guest devices, projector, separate human approver and export consent before an audience rehearsal.
 
 In a simulated shared-address burst, five of six valid invites redeemed and the sixth was deferred by the normal address limit. Before doors open, join a small group on the venue network. Use hand votes for the full room until its arrival pattern has been tested. Project the closed tally from a dedicated member session. Participants' account names appear on contributions, so screen fictional examples privately before they enter the room.
+
+The offline stage slides fit a 1280 × 720 browser viewport with arrow-key navigation. Their link to the fictional first-shift exercise worked with networking disabled. Verify the physical projector and the venue network during the dress rehearsal.

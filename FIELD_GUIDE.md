@@ -68,3 +68,7 @@ Try the [browser demo](https://stevenammer.github.io/see-spec-send/), click "Wat
 - [Rule check](https://github.com/stevenammer/see-spec-send/blob/116df760afca599e9abc49485e9ba980447bf77e/docs/RULE_CHECK.md)
 - [Builder evaluation](https://github.com/stevenammer/see-spec-send/blob/116df760afca599e9abc49485e9ba980447bf77e/docs/BUILDER_EVAL.md)
 - [Open demo](https://github.com/stevenammer/see-spec-send/blob/116df760afca599e9abc49485e9ba980447bf77e/docs/OPEN_DEMO.md) and [threat model](https://github.com/stevenammer/see-spec-send/blob/116df760afca599e9abc49485e9ba980447bf77e/docs/THREAT_MODEL.md)
+
+## An offline tour you can run
+
+From a checkout on Node 22.19 or newer, run `npm run quickstart`. It starts the forum on your own machine, makes up a refund problem and four people, and walks them through SEE, SPEC and SEND against the real server. A fixture builds the try, so there's no model and no API key. The server refuses the author's "it helps" and counts it as HELPS once two other people say so. It uses its own throwaway database. Add `-- --no-serve` to play the story and exit. [Quickstart instructions](README.md#try-it-in-two-minutes)

@@ -7,6 +7,7 @@
   "type": "module",
   "engines": { "node": ">=22.19.0" },
   "scripts": {
+    "quickstart": "node --disable-warning=ExperimentalWarning scripts/quickstart.mjs",
     "preview": "node scripts/preview.mjs",
     "test:demo-vision": "node test/e2e/demo-vision.e2e.mjs",
     "test": "node --test --test-concurrency=1 test/*.test.mjs",

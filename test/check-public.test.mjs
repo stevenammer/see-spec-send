@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { scanText, scanHistory, termHash, windows } from '../scripts/check-public.mjs';
+import { scanText, scanHistory, termHash, windows, dropKnownAuthors } from '../scripts/check-public.mjs';
 
 const salt = 'testsalt';
 const denylist = { salt, hashes: new Set(['acme tools', 'Zed Corp'].map((t) => termHash(salt, t))) };
@@ -60,4 +60,23 @@ test('history scan: a lookalike merge not committed by GitHub is still caught', 
 });
 test('history scan: a lookalike subject with extra text is still caught', () => {
   assert.deepEqual(historyRules([safe, { ...prMerge, message: `Merge ${sha} into ${sha2} and more` }]), ['personal-email']);
+});
+
+// Exact known-safe values (synthetic privacy fixtures) pass; any other value of the same shape still fails.
+test('allowed fixture values pass only as the exact string', () => {
+  assert.deepEqual(rules('a.md', 'key AKIA' + 'IOSFODNN7EXAMPLE'), []);
+  assert.ok(rules('a.md', 'key AKIA' + 'IOSFODNN7EXAMPLF').includes('aws-access-key'));
+  assert.deepEqual(rules('a.md', 'mail a.person@' + 'harborview.com'), []);
+  assert.ok(rules('a.md', 'mail b.person@' + 'harborview.com').includes('personal-email'));
+  assert.ok(rules('a.md', 'two keys AKIA' + 'IOSFODNN7EXAMPLE and AKIA' + 'ABCDEFGHIJKLMNOP').includes('aws-access-key'), 'one allowed value does not hide another');
+});
+test('reserved test domains pass, lookalikes do not', () => {
+  assert.deepEqual(rules('a.md', 'write a@b.test and c@x.invalid and d@shop.example'), []);
+  assert.ok(rules('a.md', 'write a@' + 'b.testing.com').includes('personal-email'));
+});
+test('history scan: only listed author addresses are dropped, and only from the author and committer fields', () => {
+  const someone = 'someone@' + 'gmail.com';
+  const log = `@@sss-commit@@\n${'a'.repeat(40)}\nName\n${someone}\nnoreply@github.com\nsubject\n\n+ body ${someone}\n`;
+  assert.equal(dropKnownAuthors(log), log, 'an address not on the list is left for the scan to catch');
+  assert.deepEqual(historyRules([safe, { ...safe, file: 'c.txt', message: 'note: write to ' + someone }]), ['personal-email']);
 });

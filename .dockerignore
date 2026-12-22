@@ -10,3 +10,4 @@ demo
 *.key
 *.log
 .env*
+eval

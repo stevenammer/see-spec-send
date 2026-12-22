@@ -18,6 +18,8 @@ npm run quickstart
 
 It starts the real server on a local port with a throwaway database and plays one problem through the whole loop with made-up people: someone posts a SEE, writes a SPEC, a leader who didn't write it approves, and the fixture builder (no model, nothing leaves your machine) makes a small try. Then the person who wrote the spec says "it helps" and gets refused, and two other people say it helps and it counts. It takes about five seconds on my laptop, prints a short transcript, and leaves the server running at a local URL so you can sign in and click around. Press Ctrl-C and the database is deleted. Add `-- --no-serve` to play the story and exit.
 
+Want the call center version? `npm run quickstart -- --scenario date-change` plays the date-change room from my call center demo: a rep flags that the AI greeter has no approved answer for date changes, writes the fix, a lead who didn't write it approves a capped try, and both the rep who wrote it and the lead who approved it get refused when they try to say it helps. Two other reps say it helps and it counts.
+
 **Want to see it before you read about it?** [Try the demo](https://stevenammer.github.io/see-spec-send/). It runs in your browser, the people are made up, and nothing leaves your page. Click "Watch it play out" and watch a team do it, and watch it say no when somebody tries to cheat.
 
 ![The demo after "Watch it play out": the person who wrote the spec and the leader who approved it both try to say it helps and are refused, a made-up "done" is refused, and two other people say it helps](docs/screens/demo-refusals.png)

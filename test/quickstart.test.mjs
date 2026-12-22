@@ -41,3 +41,28 @@ test('serve mode prints a URL that answers', async () => {
     assert.equal((await fetch(`${base}/signin`)).status, 200);
   } finally { await close(); }
 });
+
+test('the date-change room plays offline: author and approver are both refused, two other reps count', async () => {
+  const { steps, codes, users, leader } = await run({ scenario: 'date-change' });
+  assert.deepEqual(steps, ['see', 'comment', 'spec', 'send', 'approve', 'try', 'self-vote-refused', 'approver-vote-refused', 'helper-1', 'helper-2']);
+  assert.equal(codes.author, 409, 'the spec author cannot vote on the outcome');
+  assert.equal(codes.approver, 409, 'the approver cannot vote on the outcome');
+  assert.equal(codes.final, 'HELPS');
+  assert.equal(leader, 'lee');
+  assert.ok(users.includes('dana'));
+});
+
+test('npm run quickstart -- --scenario date-change works as a command, offline', () => {
+  const result = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', 'scripts/quickstart.mjs', '--no-serve', '--scenario', 'date-change'], {
+    cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8', timeout: 120000,
+    env: { ...process.env, HTTP_PROXY: 'http://127.0.0.1:9', HTTPS_PROXY: 'http://127.0.0.1:9' },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /dana posts: "The AI greeter has no approved answer for date changes/);
+  assert.match(result.stdout, /lee says "it helps" on a try they approved: REFUSED \(409\)/);
+  assert.match(result.stdout, /rosa says it helps: counted\. Item is HELPS/);
+});
+
+test('an unknown scenario fails with the list of real ones', async () => {
+  await assert.rejects(run({ scenario: 'nope' }), /Try: refund, date-change/);
+});
